@@ -4,89 +4,105 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sweep</title>
-<meta name="description" content="列出缓存、安装包和微信文件占用的空间，勾选后清理。缓存默认选中，个人文件不会。">
+<meta name="description" content="Mac 菜单栏里的磁盘清理工具。清掉缓存、安装包、微信文件和重复的办公文档。">
 <meta property="og:title" content="Sweep">
-<meta property="og:description" content="A disk cleaner for the Mac menu bar: caches, installers and WeChat files.">
+<meta property="og:description" content="Clear out caches, old installers, WeChat files and duplicate documents from the Mac menu bar.">
 <meta property="og:image" content="https://winbeau.github.io/sweep/assets/og.jpg">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#1d4e79">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/png" href="assets/logo.png">
-<link rel="preload" as="image" href="assets/wallpaper.webp">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-<!-- 首屏就是一张桌面：顶上是菜单栏，扫帚图标下面挂着可以操作的面板 -->
-<section class="desktop" id="top">
-  <header class="menubar">
-    <img src="assets/logo.png" width="18" height="18" alt="">
-    <b>Sweep</b>
-    <a href="https://github.com/winbeau/sweep">GitHub</a>
-    <a href="#install" data-i18n="nav.install">安装</a>
-    <span class="grow"></span>
-    <button type="button" class="lang" id="lang">English</button>
-    <button type="button" class="broom" id="broom" aria-controls="panel" aria-expanded="true" aria-label="打开或收起 Sweep 面板">
-      <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M15.6 1.5a1.2 1.2 0 0 0-1.7.2L9.6 7.3 8 6.1 6.4 8.2l5.7 4.4 1.6-2.1-1.8-1.4 4.2-5.8a1.2 1.2 0 0 0-.5-1.8ZM5.7 9 1.2 12.2l1.6 1.2 1.5-.5-.6 1.5 1.6 1.2 1.6-1-.4 1.6 1.3.9 2.9-3.7Z" fill="currentColor"/></svg>
-    </button>
-    <time id="clock"></time>
-  </header>
+<header class="menubar">
+  <img src="assets/logo.png" width="18" height="18" alt="">
+  <b>Sweep</b>
+  <a href="https://github.com/winbeau/sweep">GitHub</a>
+  <a href="#install" data-i18n="nav.install">安装</a>
+  <span class="grow"></span>
+  <button type="button" class="lang" id="lang">English</button>
+  <button type="button" class="broom" id="broom" aria-controls="panel" aria-expanded="true" aria-label="打开或收起 Sweep 面板">
+    <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M15.6 1.5a1.2 1.2 0 0 0-1.7.2L9.6 7.3 8 6.1 6.4 8.2l5.7 4.4 1.6-2.1-1.8-1.4 4.2-5.8a1.2 1.2 0 0 0-.5-1.8ZM5.7 9 1.2 12.2l1.6 1.2 1.5-.5-.6 1.5 1.6 1.2 1.6-1-.4 1.6 1.3.9 2.9-3.7Z" fill="currentColor"/></svg>
+  </button>
+  <time id="clock"></time>
+</header>
 
-  <div class="stage">
-    <div class="pitch">
-      <h1 data-i18n="title">在菜单栏清理 Mac 磁盘</h1>
-      <p data-i18n="lede">列出缓存、安装包和微信文件占用的空间，勾选后清理。缓存默认选中，个人文件不会。</p>
-      <div class="cta">
-        <a class="btn" href="https://github.com/winbeau/sweep/releases/latest"><span data-i18n="download">下载 macOS 版</span></a>
-        <span class="meta"><span id="version">v0.3.0</span> · macOS 14+</span>
-      </div>
-      <p class="try" data-i18n="try">面板可以操作，数据为虚构。</p>
+<!-- 一张纯色桌面。面板挂在菜单栏下面，滚到哪一节就切到哪一页；在面板里清理，「下载」窗口会跟着变 -->
+<div class="stage">
+  <section class="chapter pitch" data-show="clean">
+    <h1 data-i18n="title">清掉 Mac 上的缓存、安装包和重复文件</h1>
+    <p data-i18n="lede">Sweep 是菜单栏应用。点开能看到什么在占空间，勾选后清理。缓存已经勾好，你自己的文件要手动勾。</p>
+    <p class="cta"><a class="btn" href="https://github.com/winbeau/sweep/releases/latest"><span data-i18n="download">下载 Sweep</span> <span id="version">0.3.0</span></a>
+      <span data-i18n="need">3.3 MB，需要 macOS 14 或更高版本</span></p>
+    <div class="finder" id="finder" lang="zh-CN" role="img" aria-label="「下载」文件夹窗口，在面板里清理后文件会消失">
+      <div class="titlebar"><i></i><i></i><i></i><b>下载</b></div>
+      <div class="icons"></div>
+      <div class="status"></div>
     </div>
-    <div class="panel-slot"><div class="panel" id="panel" lang="zh-CN" role="region" aria-label="Sweep 面板演示"></div></div>
-  </div>
-</section>
+    <p class="try" data-i18n="try">面板能点。勾上「下载的安装包」再清理，这个窗口里的文件会跟着消失。数据是编的。</p>
+  </section>
+
+  <div class="panel-slot"><div class="panel" id="panel" lang="zh-CN" role="region" aria-label="Sweep 面板演示"></div></div>
+
+  <section class="chapter" data-show="clean">
+    <h2 data-i18n="c1">会删什么，还能不能找回</h2>
+    <table>
+      <tbody>
+        <tr><th scope="row" data-i18n="t1">uv、npm、Homebrew、Xcode、Rust、Chrome 的缓存</th><td data-i18n="t1d">默认勾选。直接删除，下次用到时重新生成。</td></tr>
+        <tr><th scope="row" data-i18n="t2">废纸篓、安装包、Android 模拟器</th><td data-i18n="t2d">要手动勾。删除后找不回来，所以安装包会逐个列出。</td></tr>
+        <tr><th scope="row" data-i18n="t3">微信里的图片、视频和文件</th><td data-i18n="t3d">要手动勾。先放进隔离区，30 天内都能还原。</td></tr>
+        <tr><th scope="row" data-i18n="t4">文稿、桌面和下载里的办公文档</th><td data-i18n="t4d">要手动勾。移到废纸篓。</td></tr>
+      </tbody>
+    </table>
+    <p data-i18n="c1.p">有些缓存清了几天又会长回来。清理满 3 次后，Sweep 会标出它大约几天恢复原样，你可以决定还要不要管它。</p>
+  </section>
+
+  <section class="chapter" data-show="wechat">
+    <h2 data-i18n="c2">微信占了 43 GB，大部分是旧视频和文件</h2>
+    <p data-i18n="c2.p">先选时间，比如半年前，再选图片、视频或文件。想看清楚再删，就点进去一个一个挑。聊天记录的数据库不会碰。</p>
+    <p data-i18n="c2.q">清理时微信要退出。如果它开着，Sweep 会先问你，点允许后替你退出，接着清理。</p>
+    <button type="button" class="peek" data-i18n="peek">在面板里打开</button>
+  </section>
+
+  <section class="chapter" data-show="files">
+    <h2 data-i18n="c3">同一份 PPT 存了三遍</h2>
+    <p data-i18n="c3.p">文稿里一份，微信里两份，其中一份还叫「产品发布会(1)」。Sweep 比较的是文件内容，改过名字也能认出来。PDF、Word、PowerPoint、Excel 都一样处理。</p>
+    <p data-i18n="c3.q">留哪份有固定顺序：先留你自己文件夹里的，其次是下载，最后才是微信。</p>
+    <button type="button" class="peek" data-i18n="peek">在面板里打开</button>
+  </section>
+
+  <section class="chapter" data-show="settings">
+    <h2 data-i18n="c4">设置</h2>
+    <p data-i18n="c4.p">每天 5 点自动扫描一次，时间可以改。隔离区满 30 天清空，也可以改成 7 天、90 天或从不。</p>
+    <p data-i18n="c4.q">接口地址和密钥可以空着。填了以后，文件建议会参考文件名。发送文件名之前会先征得你同意。</p>
+    <button type="button" class="peek" data-i18n="peek">在面板里打开</button>
+  </section>
+</div>
 
 <main>
-  <section class="block">
-    <h2 data-i18n="groups.title">清理内容</h2>
-    <dl class="groups">
-      <div><dt><i style="--c:#4da3ff"></i><span data-i18n="g1">缓存</span></dt><dd data-i18n="g1.d">uv、npm、Homebrew、Xcode、Rust、Chrome 等。需要时会重新生成，默认选中。</dd></div>
-      <div><dt><i style="--c:#f3a683"></i><span data-i18n="g2">删除后无法恢复</span></dt><dd data-i18n="g2.d">废纸篓、下载的安装包、Android 模拟器。默认不选，安装包逐个列出。</dd></div>
-      <div><dt><i style="--c:#c79be0"></i><span data-i18n="g3">反复增长的缓存</span></dt><dd data-i18n="g3.d">已经清理过 3 次以上的缓存，会显示大约几天恢复原大小。</dd></div>
-      <div><dt><i style="--c:#9fb0cc"></i><span data-i18n="g4">微信文件</span></dt><dd data-i18n="g4.d">按类别和时间选择，也可以点进去逐个选文件。清理后可还原，聊天记录不会改动。</dd></div>
-      <div><dt><i style="--c:#7fd1b9"></i><span data-i18n="g5">办公文件和重复文件</span></dt><dd data-i18n="g5.d">找出文稿、桌面、下载和微信里内容相同的 PDF、Word、PowerPoint 和 Excel，并建议保留哪一份。</dd></div>
-    </dl>
-  </section>
-
-  <section class="block">
-    <h2 data-i18n="speed.title">扫描速度</h2>
-    <div class="bars" role="img" aria-label="扫描耗时：v0.1 15.4 秒，完整扫描 3.3 秒，没有变动时 0.05 秒">
-      <div><span data-i18n="b1">v0.1，调用 du</span><i style="--w:100%"></i><b>15.4 s</b></div>
-      <div class="now"><span data-i18n="b2">完整扫描</span><i style="--w:21.4%"></i><b>3.3 s</b></div>
-      <div class="now"><span data-i18n="b3">文件没有变动时</span><i style="--w:.4%"></i><b>0.05 s</b></div>
+  <section class="speed">
+    <h2 data-i18n="speed.title">扫描约 100 万个文件要多久</h2>
+    <div class="bars" id="bars" role="img" aria-label="扫描耗时：v0.1 15.4 秒，完整扫描 3.3 秒，没有变动时 0.05 秒">
+      <div data-t="15.4"><span data-i18n="b1">0.1 版，调用 du</span><b>15.4 s</b><i></i></div>
+      <div data-t="3.3" class="now"><span data-i18n="b2">现在，完整扫描</span><b>3.3 s</b><i></i></div>
+      <div data-t="0.05" class="now"><span data-i18n="b3">现在，文件没有变动</span><b>0.05 s</b><i></i></div>
     </div>
-    <p class="note" data-i18n="speed.note">约 100 万个文件，在一台 6 个性能核的 Apple 芯片 Mac 上实测，完整扫描多次在 3.3 到 4.7 秒之间。空闲时 CPU 占用为 0，内存约 16 MB。</p>
+    <p><button type="button" class="link" id="replay" data-i18n="replay">按真实速度放一遍</button><span data-i18n="speed.note">在一台 6 个性能核的 Apple 芯片 Mac 上测的，完整扫描多次在 3.3 到 4.7 秒之间。空闲时不占 CPU，内存约 16 MB。</span></p>
   </section>
 
-  <section class="block">
-    <h2 data-i18n="safe.title">安全</h2>
-    <ul class="nots">
-      <li data-i18n="s1">缓存只从已登记的位置删除。文稿和桌面里的文件，逐个勾选后才会移到废纸篓。</li>
-      <li data-i18n="s2">不跟随符号链接，不处理其他磁盘。</li>
-      <li data-i18n="s3">每天自动执行的只有扫描，不会自动删除。</li>
-      <li data-i18n="s4">不解密微信数据库。微信文件先移到隔离区。</li>
-      <li data-i18n="s5">文件建议可以离线给出。连接模型并同意后，只发送文件名、大小和日期，不发送内容和路径。</li>
-    </ul>
-  </section>
-
-  <section class="block" id="install">
+  <section class="install" id="install">
     <h2 data-i18n="install.title">安装</h2>
-    <ol class="steps">
-      <li><a href="https://github.com/winbeau/sweep/releases/latest" data-i18n="i1">下载 DMG</a><span data-i18n="i1.d">，打开后把 Sweep 拖进「应用程序」。</span></li>
-      <li><span data-i18n="i2">应用未经苹果公证，首次打开前运行一次：</span>
-        <div class="code"><code id="cmd">xattr -dr com.apple.quarantine /Applications/Sweep.app</code><button type="button" id="copy" data-i18n="copy">复制</button></div></li>
-      <li><span data-i18n="i3">如需清理微信和废纸篓，在「完全磁盘访问权限」中允许 Sweep。</span></li>
-    </ol>
+    <p><a href="https://github.com/winbeau/sweep/releases/latest" data-i18n="i1">下载 DMG</a><span data-i18n="i1.d">，打开后把 Sweep 拖进「应用程序」。应用没有经过苹果公证，第一次打开前在终端运行：</span></p>
+    <div class="code"><code id="cmd">xattr -dr com.apple.quarantine /Applications/Sweep.app</code><button type="button" id="copy" data-i18n="copy">复制</button></div>
+    <p data-i18n="i3">要清理微信和废纸篓，还要在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Sweep。</p>
+  </section>
+
+  <section class="limits">
+    <h2 data-i18n="safe.title">它的边界</h2>
+    <p data-i18n="s1">缓存只从登记过的位置删，不跟随符号链接，也不碰其他磁盘。每天的自动任务只扫描；唯一会自动删除的是隔离区里到期的文件，可以关掉。</p>
+    <p data-i18n="s2">微信数据库不解密。连接模型并且你同意后，发出去的是名称、大小、日期和大概位置，比如「下载」；文件内容和完整路径不发。</p>
   </section>
 </main>
 
@@ -94,7 +110,7 @@
   <a href="https://github.com/winbeau/sweep">GitHub</a>
   <a href="https://github.com/winbeau/sweep/releases" data-i18n="f1">版本发布</a>
   <a href="https://github.com/winbeau/sweep/issues" data-i18n="f2">问题反馈</a>
-  <span>MIT</span>
+  <span data-i18n="f3">免费，MIT 许可</span>
 </footer>
 
 <script src="app.js"></script>

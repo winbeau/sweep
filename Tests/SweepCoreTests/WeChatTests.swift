@@ -104,7 +104,12 @@ final class WeChatTests: XCTestCase {
 
     func testQuarantineExpiry() {
         let now = Date(timeIntervalSince1970: 10_000_000)
-        let batches = [30 * 86400, 30 * 86400 - 1, 0].map { QuarantineBatch(id: String(10_000_000 - $0), bytes: 1) }
+        let month = 30 * 86400
+        let ages: [Int] = [month, month - 1, 0]
+        let batches: [QuarantineBatch] = ages.map { age in
+            let id = String(10_000_000 - age)
+            return QuarantineBatch(id: id, bytes: 1)
+        }
         XCTAssertEqual(WeChat.expired(batches, days: 30, now: now), [batches[0]])
         XCTAssertEqual(WeChat.expired(batches, days: 0, now: now), [], "从不")
     }

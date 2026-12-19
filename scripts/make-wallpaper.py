@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --with numpy --with pillow
-"""生成演示用壁纸（site/assets/wallpaper.webp）：层叠的沙丘剪影，纯算出来的，没有版权问题。"""
+"""生成演示用壁纸（scripts/wallpaper.webp）：层叠的沙丘剪影，纯算出来的，没有版权问题。"""
 import sys
 import numpy as np
 from PIL import Image, ImageFilter
@@ -32,4 +32,4 @@ for base, amp, color in layers:
 
 img += rng.normal(0, 1.4, img.shape)   # 一点颗粒，免得渐变出现色带
 out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.6))
-out.save(sys.argv[1] if len(sys.argv) > 1 else "site/assets/wallpaper.webp", quality=82, method=6)
+out.save(sys.argv[1] if len(sys.argv) > 1 else "scripts/wallpaper.webp", quality=82, method=6)

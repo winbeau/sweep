@@ -9,7 +9,7 @@ mkdir -p docs/images "$TMP/shots" "$TMP/frames"
 
 swift build --product SweepApp
 BIN="$(swift build --show-bin-path)/SweepApp"
-export SWEEP_DEMO=1 SWEEP_OPEN=1 SWEEP_WALLPAPER="$PWD/site/assets/wallpaper.webp"
+export SWEEP_DEMO=1 SWEEP_OPEN=1 SWEEP_WALLPAPER="$PWD/scripts/wallpaper.webp"
 SWEEP_SHOTS="$TMP/shots" "$BIN"
 SWEEP_SHOTS="$TMP/frames" SWEEP_FRAMES=1 "$BIN"
 

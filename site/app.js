@@ -5,28 +5,36 @@ const $ = s => document.querySelector(s);
 
 // ---------------------------------------------------------------- 页面文案
 const EN = {
-  'nav.install': 'Install', title: 'Clean up your Mac from the menu bar',
-  lede: 'See how much space caches, installers and WeChat files take up, tick what to remove, and clean. Caches are ticked by default. Your own files are not.',
-  download: 'Download for macOS', try: 'The panel works. Its data is made up, and the app is in Chinese for now.',
-  'groups.title': 'What it lists',
-  g1: 'Caches', 'g1.d': 'uv, npm, Homebrew, Xcode, Rust, Chrome and more. Rebuilt when needed, ticked by default.',
-  g2: 'Not recoverable', 'g2.d': 'Trash, downloaded installers, Android emulators. Unticked; installers are listed one by one.',
-  g3: 'Caches that keep growing', 'g3.d': 'Cleaned three or more times already. Shows how many days they take to reach full size again.',
-  g4: 'WeChat files', 'g4.d': 'Pick by type and age, or open a type and pick single files. Cleaned files can be restored. Chat history is never touched.',
-  g5: 'Documents and duplicates', 'g5.d': 'Finds identical PDF, Word, PowerPoint and Excel files across Documents, Desktop, Downloads and WeChat, and suggests which copy to keep.',
-  'speed.title': 'Scan time',
-  b1: 'v0.1, using du', b2: 'Full scan', b3: 'No changes since last scan',
-  'speed.note': 'About 1 million files on an Apple silicon Mac with 6 performance cores. Repeated full scans took 3.3 to 4.7 seconds. 0% CPU and about 16 MB of memory when idle.',
-  'safe.title': 'Safety',
-  s1: 'Caches are only deleted from registered locations. Files in Documents and Desktop move to the Trash only when you tick them.',
-  s2: 'Doesn’t follow symlinks or touch other volumes.',
-  s3: 'The daily job only scans. Nothing is deleted automatically.',
-  s4: 'Doesn’t decrypt WeChat databases. WeChat files are moved to quarantine first.',
-  s5: 'Suggestions work offline. If you connect a model and agree, it gets file names, sizes and dates, never contents or paths.',
-  'install.title': 'Install', i1: 'Download the DMG', 'i1.d': ', open it, and drag Sweep into Applications.',
-  i2: 'The app isn’t notarized by Apple. Before the first launch, run this once:',
-  i3: 'To include WeChat and the Trash, allow Sweep under Full Disk Access.',
-  copy: 'Copy', f1: 'Releases', f2: 'Issues',
+  'nav.install': 'Install', title: 'Clear caches, installers and duplicates off your Mac',
+  lede: 'Sweep is a menu bar app. Open it to see what is taking up space, tick what should go, and clean. Caches come ticked. Your own files don’t.',
+  download: 'Download Sweep', need: '3.3 MB, needs macOS 14 or later',
+  try: 'The panel works. Tick 下载的安装包 (downloaded installers), clean, and the files leave this window too. The data is made up, and the app is in Chinese for now.',
+  peek: 'Open in the panel',
+  c1: 'What gets deleted, and what you can get back',
+  t1: 'Caches from uv, npm, Homebrew, Xcode, Rust, Chrome', t1d: 'Ticked by default. Deleted outright and rebuilt the next time they’re needed.',
+  t2: 'Trash, installers, Android emulators', t2d: 'You tick them. They can’t be recovered, so installers are listed one by one.',
+  t3: 'WeChat images, videos and files', t3d: 'You tick them. They wait in quarantine, and you can restore them for 30 days.',
+  t4: 'Documents in Documents, Desktop and Downloads', t4d: 'You tick them. They move to the Trash.',
+  'c1.p': 'Some caches are back within days. Once you’ve cleaned one three times, Sweep shows roughly how many days it takes to refill, so you can decide whether it’s worth the trouble.',
+  c2: 'WeChat takes 43 GB, mostly old videos and files',
+  'c2.p': 'Pick an age first, say older than six months, then images, videos or files. To check before deleting, open a type and pick files one at a time. The chat database is never touched.',
+  'c2.q': 'WeChat has to quit for this. If it’s open, Sweep asks, quits it once you allow, and carries on.',
+  c3: 'The same deck, saved three times',
+  'c3.p': 'One copy in Documents and two in WeChat, one of them named “产品发布会(1)”. Sweep compares contents, so a renamed copy is still found. PDF, Word, PowerPoint and Excel all work this way.',
+  'c3.q': 'Which copy stays follows a fixed order: your own folders, then Downloads, then WeChat.',
+  c4: 'Settings',
+  'c4.p': 'Sweep scans once a day at 5 a.m., or whenever you set it. Quarantine empties after 30 days; change that to 7, 90 or never.',
+  'c4.q': 'The endpoint and key can stay empty. Fill them in and suggestions also take file names into account. Sweep asks before it sends any.',
+  'speed.title': 'Time to scan about 1 million files',
+  b1: 'Version 0.1, using du', b2: 'Now, full scan', b3: 'Now, nothing changed', replay: 'Play at real speed',
+  'speed.note': 'Measured on an Apple silicon Mac with 6 performance cores; repeated full scans took 3.3 to 4.7 seconds. Idle, it uses no CPU and about 16 MB of memory.',
+  'install.title': 'Install', i1: 'Download the DMG', 'i1.d': ', open it, and drag Sweep into Applications. The app isn’t notarized by Apple, so run this in Terminal before the first launch:',
+  i3: 'To clean WeChat and the Trash, also turn Sweep on in System Settings › Privacy & Security › Full Disk Access.',
+  copy: 'Copy',
+  'safe.title': 'Limits',
+  s1: 'Caches are deleted only from registered locations. Sweep doesn’t follow symlinks or touch other disks. The daily job only scans. The one thing deleted automatically is expired quarantine, and you can turn that off.',
+  s2: 'WeChat databases are not decrypted. If you connect a model and agree, it receives names, sizes, dates and a rough location such as “Downloads”. File contents and full paths are never sent.',
+  f1: 'Releases', f2: 'Issues', f3: 'Free, MIT license',
 };
 const nodes = [...document.querySelectorAll('[data-i18n]')];
 const ZH = Object.fromEntries(nodes.map(n => [n.dataset.i18n, n.textContent]));
@@ -216,8 +224,40 @@ function render() {
     : topBar() + { clean: cleanPage, wechat: wechatPage, files: () => filesPage('docs') }[S.page]();
   panel.dataset.key = key;
   panel.querySelector('.scroll').scrollTop = top;
+  drawFinder();
   // 重绘后把键盘焦点放回原来的按钮
   if (focus) panel.querySelector(`button[data-do="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------- 「下载」窗口：里面的文件和面板是同一份数据
+const page = ext => `<svg viewBox="0 0 48 58" aria-hidden="true"><path class="sheet" d="M5 1h26l12 12v41a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path class="fold" d="M31 1v9a3 3 0 0 0 3 3h9"/><text x="22.5" y="44">${ext}</text></svg>`;
+const folder = '<svg viewBox="0 0 64 58" aria-hidden="true"><path class="back" d="M4 12a4 4 0 0 1 4-4h15l6 6h27a4 4 0 0 1 4 4v30a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/><path class="front" d="M4 21h56v27a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4Z"/></svg>';
+function drawFinder() {
+  const box = $('#finder .icons');
+  const files = [{ name: '旅行照片', dir: true },
+    ...(S.groups.find(g => g.title === '下载的安装包')?.items ?? []),
+    ...S.lists.docs.rows.filter(r => r.place === '下载').map(r => ({ name: r.name, on: S.lists.docs.on.has(r.id) })),
+    { name: 'IMG_2041.heic' }];
+  const old = new Map([...box.children].filter(n => !n.gone).map(n => [n.dataset.name, n]));
+  files.forEach((f, i) => {
+    let n = old.get(f.name);
+    old.delete(f.name);
+    if (!n) {
+      n = document.createElement('div');
+      n.dataset.name = f.name;
+      n.innerHTML = (f.dir ? folder : page(f.name.split('.').pop())) + '<span></span>';
+      n.lastChild.textContent = f.name;
+      box.insertBefore(n, box.children[i] ?? null);
+    }
+    n.classList.toggle('picked', Boolean(f.on));
+  });
+  old.forEach(n => {
+    n.gone = true;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return n.remove();
+    n.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.6)' }], { duration: 280, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => n.remove(), 280);
+  });
+  $('#finder .status').textContent = `${files.length} 个项目，${fmt(S.free)} 可用`;
 }
 
 // ---------------------------------------------------------------- 操作
@@ -298,7 +338,7 @@ panel.addEventListener('click', e => {
   render();
   if (name === 'reset') panel.querySelector('[data-do=reset]').classList.add('spin');
 });
-panel.addEventListener('change', e => { 
+panel.addEventListener('change', e => {
   const { dataset, value } = e.target;
   if ('age' in dataset) S.wx.age = +value;
   else if ('filter' in dataset) S.lists[dataset.filter].filter = value;
@@ -307,10 +347,62 @@ panel.addEventListener('change', e => {
   else return;
   render();
 });
-$('#broom').onclick = () => {
-  const closed = panel.classList.toggle('closed');
-  $('#broom').setAttribute('aria-expanded', String(!closed));
-};
+// ---------------------------------------------------------------- 滚动到哪一节，面板就切到哪一页
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const chapters = [...document.querySelectorAll('.chapter')];
+let shown = chapters[0];
+function show(chapter) {
+  const to = chapter.dataset.show, before = panel.dataset.key;
+  shown = chapter;
+  S.settings = to === 'settings'; S.browse = null; S.quit = null;
+  if (to !== 'settings') S.page = to;
+  render();
+  if (before !== panel.dataset.key && !reduced.matches) {
+    panel.querySelectorAll('.module, .info, .pill').forEach(n => n.animate([{ opacity: .25 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }));
+  }
+}
+const wide = matchMedia('(min-width: 961px)');
+const follow = new IntersectionObserver(list => {
+  const hit = list.find(e => e.isIntersecting);
+  if (hit && wide.matches && hit.target !== shown) show(hit.target);
+}, { rootMargin: '-50% 0px -50% 0px' });
+chapters.forEach(c => follow.observe(c));
+// 窄屏放不下常驻的面板，改成按钮
+document.querySelectorAll('.peek').forEach(b => {
+  b.onclick = () => {
+    openPanel(true); show(b.closest('.chapter'));
+    panel.scrollIntoView({ block: 'start', behavior: reduced.matches ? 'auto' : 'smooth' });
+  };
+});
+
+// ---------------------------------------------------------------- 扫描速度：三条按真实时间一起走
+const races = [...document.querySelectorAll('#bars [data-t]')].map(n => ({ t: +n.dataset.t, bar: n.querySelector('i'), num: n.querySelector('b') }));
+const longest = races[0].t;
+let race = 0;
+function drawRace(now) {
+  races.forEach(({ t, bar, num }) => {
+    const at = Math.min(now, t);
+    bar.style.width = `max(3px, ${at / longest * 100}%)`;
+    num.textContent = `${at === t ? t : at.toFixed(1)} s`;
+  });
+}
+function runRace() {
+  cancelAnimationFrame(race);
+  const start = performance.now();
+  (function frame() {
+    const now = (performance.now() - start) / 1000;
+    drawRace(now);
+    if (now < longest) race = requestAnimationFrame(frame);
+  })();
+}
+drawRace(longest);
+$('#replay').onclick = runRace;
+
+function openPanel(on) {
+  panel.classList.toggle('closed', !on);
+  $('#broom').setAttribute('aria-expanded', String(on));
+}
+$('#broom').onclick = () => openPanel(panel.classList.contains('closed'));
 
 $('#copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('#cmd').textContent); } catch { return; }
@@ -320,7 +412,7 @@ $('#copy').onclick = async () => {
 
 // 版本号跟着最新 release 走，取不到就用页面里写的
 fetch('https://api.github.com/repos/winbeau/sweep/releases/latest').then(r => r.ok ? r.json() : null)
-  .then(r => { if (r?.tag_name) $('#version').textContent = r.tag_name; }).catch(() => {});
+  .then(r => { if (r?.tag_name) $('#version').textContent = r.tag_name.replace(/^v/, ''); }).catch(() => {});
 
 applyLang();
 render();
