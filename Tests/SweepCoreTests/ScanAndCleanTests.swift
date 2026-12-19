@@ -150,7 +150,7 @@ extension ScanAndCleanTests {
     func testWeChatQuarantineRoundTrip() throws {
         defer { WeChat.runningOverride = nil }
         WeChat.runningOverride = true
-        XCTAssertFalse(WeChat.cleanSuggested().ok)
+        XCTAssertFalse(WeChat.clean(WeChatChoice()).ok)
         WeChat.runningOverride = false
         let account = "Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/wxid_t"
         let img = account + "/msg/attach/c/2024-01/Img/"
@@ -161,9 +161,9 @@ extension ScanAndCleanTests {
         }
         try write(img + "a_h.dat", 2_000_000)   // 刚改过的不动
 
-        let r = WeChat.cleanSuggested()
+        let r = WeChat.clean(WeChatChoice())
         XCTAssertTrue(r.ok)
-        XCTAssertEqual(r.count, 1)
+        XCTAssertEqual(r.moved.map(\.rel), ["msg/attach/c/2024-01/Img/a_t.dat"])
         XCTAssertFalse(exists(img + "a_t.dat"))
         for name in ["a.dat", "a_h.dat", "orphan_h.dat", "lonely_t.dat"] { XCTAssertTrue(exists(img + name), name) }
         XCTAssertEqual(WeChat.quarantined().map(\.id), [r.batch])
@@ -171,7 +171,23 @@ extension ScanAndCleanTests {
         XCTAssertEqual(WeChat.restore(batch: r.batch).count, 1)
         XCTAssertTrue(exists(img + "a_t.dat"))
         XCTAssertFalse(WeChat.purge(batch: "../.."))
-        XCTAssertTrue(WeChat.purge(batch: r.batch))
+        let again = WeChat.clean(WeChatChoice())
+        XCTAssertTrue(WeChat.purge(batch: again.batch))
         XCTAssertEqual(WeChat.quarantined(), [])
+    }
+
+    func testLoginItemMigratesKeepAlive() throws {
+        LoginItem.migrate()
+        XCTAssertFalse(LoginItem.isInstalled)   // 没设过自启的不会凭空多出来
+        func write(_ plist: [String: Any]) throws {
+            try fm.createDirectory(atPath: home + "/Library/LaunchAgents", withIntermediateDirectories: true)
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                .write(to: URL(fileURLWithPath: LoginItem.plistPath))
+        }
+        try write(["Label": LoginItem.label, "ProgramArguments": ["/Applications/Sweep.app/x"], "RunAtLoad": true, "KeepAlive": true])
+        LoginItem.migrate()
+        let plist = try XCTUnwrap(NSDictionary(contentsOfFile: LoginItem.plistPath))
+        XCTAssertEqual(plist["KeepAlive"] as? [String: Bool], ["SuccessfulExit": false])
+        XCTAssertEqual(plist["ProgramArguments"] as? [String], ["/Applications/Sweep.app/x"])
     }
 }

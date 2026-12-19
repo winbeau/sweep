@@ -69,7 +69,10 @@ struct SizeCache: Codable {
     var eventID: UInt64
     var bytes: [String: Int64]
 
-    private static var file: String { Paths.support + "/sizes.json" }
+    /// 应用和命令行的磁盘权限不同，量到的数字不能混用
+    private static var file: String {
+        Paths.support + (ProcessInfo.processInfo.processName == "SweepApp" ? "/sizes.json" : "/sizes-cli.json")
+    }
 
     static func load() -> SizeCache? {
         guard let data = FileManager.default.contents(atPath: file) else { return nil }
@@ -85,12 +88,15 @@ struct SizeCache: Codable {
     /// 只重量有变动的目录。
     /// 一直开着没关的大文件（虚拟机磁盘）变大时系统不一定记事件，
     /// 所以这条快路径只用于打开面板时的自动刷新；手动和每日扫描都走完整测量。
-    static func measure(_ paths: [String], incremental: Bool, qos: QualityOfService) -> [Int64] {
+    /// - Parameter touched: 刚刚自己动过的路径。事件写进日志有延迟，所以包含它们的目录不看日志，直接重量。
+    static func measure(_ paths: [String], incremental: Bool, touched: Set<String> = [], qos: QualityOfService) -> [Int64] {
         let volume = ChangeLog.volumeID(of: Paths.home) ?? ""
         let eventID = ChangeLog.currentEventID()
         var known: [String: Int64] = [:]
         if incremental, !volume.isEmpty, let old = load(), old.volume == volume {
-            let candidates = paths.filter { old.bytes[$0] != nil }
+            let candidates = paths.filter { path in
+                old.bytes[path] != nil && !touched.contains { $0 == path || $0.hasPrefix(path + "/") }
+            }
             if let changed = ChangeLog.changed(candidates, since: old.eventID) {
                 for (i, path) in candidates.enumerated() where !changed.contains(i) { known[path] = old.bytes[path] }
             }

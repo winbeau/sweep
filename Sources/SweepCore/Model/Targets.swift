@@ -7,52 +7,52 @@ public enum Targets {
         // ── 可回收：缓存 ──────────────────────────────────────────────
         .init(id: "go-build", title: "Go 编译缓存", tier: .reclaimable, category: "开发工具",
               template: "~/Library/Caches/go-build",
-              note: "下次编译自动重建", deletesContents: false),
+              note: "", deletesContents: false),
         .init(id: "uv", title: "uv 缓存", tier: .reclaimable, category: "开发工具",
               template: "~/.cache/uv",
-              note: "Python 包，用到时重新下载", deletesContents: false),
+              note: "", deletesContents: false),
         .init(id: "homebrew", title: "Homebrew 缓存", tier: .reclaimable, category: "开发工具",
               template: "~/Library/Caches/Homebrew",
-              note: "旧版本和下载过的安装包", deletesContents: false),
+              note: "", deletesContents: false),
         .init(id: "npm", title: "npm 缓存", tier: .reclaimable, category: "开发工具",
-              template: "~/.npm", note: "装依赖时重新下载", deletesContents: false),
+              template: "~/.npm", note: "", deletesContents: false),
         .init(id: "pip", title: "pip 缓存", tier: .reclaimable, category: "开发工具",
-              template: "~/Library/Caches/pip", note: "装依赖时重新下载", deletesContents: false),
+              template: "~/Library/Caches/pip", note: "", deletesContents: false),
         .init(id: "chrome-cache", title: "Chrome 缓存", tier: .reclaimable, category: "浏览器",
-              template: "~/Library/Caches/Google", note: "网页缓存，不含登录态", deletesContents: false),
+              template: "~/Library/Caches/Google", note: "不影响登录状态", deletesContents: false),
         .init(id: "wechat-cache", title: "微信应用缓存", tier: .reclaimable, category: "应用",
               template: "~/Library/Caches/com.tencent.xinWeChat", note: "不含聊天记录", deletesContents: false),
         .init(id: "claude-vm", title: "Claude 虚拟机镜像", tier: .reclaimable, category: "应用",
               template: "~/Library/Application Support/Claude/vm_bundles",
-              note: "Cowork 虚拟机，下次用会重新下载", deletesContents: false,
+              note: "使用 Cowork 时重新下载", deletesContents: false,
               requiresQuit: "com.anthropic.claudefordesktop",
-              hint: "用一次 Cowork 就会重新下载"),
+              hint: "使用 Cowork 时重新下载"),
         .init(id: "xcode-derived", title: "Xcode 编译产物", tier: .reclaimable, category: "开发工具",
               template: "~/Library/Developer/Xcode/DerivedData",
-              note: "下次打开项目时重建索引", deletesContents: false),
+              note: "", deletesContents: false),
         .init(id: "gradle", title: "Gradle 缓存", tier: .reclaimable, category: "开发工具",
-              template: "~/.gradle", note: "安卓构建缓存，下次构建重新下载", deletesContents: false),
+              template: "~/.gradle", note: "", deletesContents: false),
         .init(id: "cargo-registry", title: "Cargo 下载缓存", tier: .reclaimable, category: "开发工具",
-              template: "~/.cargo/registry", note: "crates.io 源码，编译时重新下载", deletesContents: false),
+              template: "~/.cargo/registry", note: "", deletesContents: false),
 
         // ── 一次性 ────────────────────────────────────────────────────
         // 这两个会重新生成，但里面的数据不会回来，所以不算缓存
         .init(id: "colima", title: "colima 虚拟机", tier: .oneTime, category: "开发工具",
-              template: "~/.colima", note: "容器、镜像和数据卷会一起删掉", deletesContents: false),
-        .init(id: "android-avd", title: "安卓模拟器", tier: .oneTime, category: "开发工具",
-              template: "~/.android/avd", note: "模拟器和里面装过的东西", deletesContents: false,
-              hint: "开一次模拟器就会重新生成"),
+              template: "~/.colima", note: "包含容器、镜像和数据卷", deletesContents: false),
+        .init(id: "android-avd", title: "Android 模拟器", tier: .oneTime, category: "开发工具",
+              template: "~/.android/avd", note: "包含已安装的应用和数据", deletesContents: false,
+              hint: "启动模拟器时重新生成"),
         .init(id: "trash", title: "废纸篓", tier: .oneTime, category: "系统",
-              template: "~/.Trash", note: "清空后找不回来", deletesContents: true),
+              template: "~/.Trash", note: "", deletesContents: true),
 
         // ── 常驻大件（只读展示）──────────────────────────────────────
-        .init(id: "wechat-data", title: "微信聊天文件", tier: .resident, category: "常驻",
+        .init(id: "wechat-data", title: "微信", tier: .resident, category: "常驻",
               template: "~/Library/Containers/com.tencent.xinWeChat",
-              note: "聊天里的图片、视频和文件", deletesContents: false),
+              note: "", deletesContents: false),
         .init(id: "papers", title: "Papers 文件夹", tier: .resident, category: "常驻",
-              template: "~/Papers", note: "论文与权重", deletesContents: false),
-        .init(id: "applications", title: "已安装的应用", tier: .resident, category: "常驻",
-              template: "/Applications", note: "不用的应用可以自己卸载", deletesContents: false)
+              template: "~/Papers", note: "", deletesContents: false),
+        .init(id: "applications", title: "应用程序", tier: .resident, category: "常驻",
+              template: "/Applications", note: "", deletesContents: false)
     ]
 
     /// 动态发现：各个 Rust 项目的 target/debug，一次编译就能吃掉几十 GB。
@@ -86,8 +86,8 @@ public enum Targets {
                 id: "rust-debug:" + path,
                 title: projectName(path),
                 tier: .reclaimable, category: "Rust", template: path,
-                note: "调试编译产物，下次编译重建",
-                hint: "想少占一点：在 Cargo 的 dev profile 里设 incremental = false",
+                note: "",
+                hint: "在 Cargo 的 dev profile 中设置 incremental = false 可减小体积",
                 group: "Rust 编译产物")
         }
     }
@@ -105,7 +105,7 @@ public enum Targets {
                   isRegularFile(path) else { return nil }
             return CleanupTarget(
                 id: "installers", title: name, tier: .oneTime, category: "下载", template: path,
-                note: "装完通常就没用了", group: "下载的安装包")
+                note: "", group: "下载的安装包")
         }
     }
 

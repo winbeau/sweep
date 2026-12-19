@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SweepCore
 import SwiftUI
 
 /// SWEEP_DEMO=1 SWEEP_SHOTS=<目录> SWEEP_WALLPAPER=<图片>：把面板的各个状态截成 PNG 然后退出。
@@ -9,7 +10,7 @@ import SwiftUI
 @MainActor
 enum DemoShots {
     static let directory = ProcessInfo.processInfo.environment["SWEEP_SHOTS"]
-    private static let margin: CGFloat = 32
+    private static let margin: CGFloat = 12
 
     static func run(panel: NSPanel, store: Store) {
         guard let directory else { return }
@@ -26,14 +27,16 @@ enum DemoShots {
 
         let windows = [panel.windowNumber, backdrop.windowNumber]
         if ProcessInfo.processInfo.environment["SWEEP_FRAMES"] == "1" {
-            record(windows, store: store, to: directory)
+            record(panel, windows, store: store, to: directory)
             return
         }
         let states: [(String, () -> Void)] = [
             ("clean", { store.page = .clean }),
             ("confirm", { store.askClean() }),
-            ("wechat", { store.cancelClean(); store.page = .wechat }),
-            ("advice", { store.page = .advice; store.askAI() }),
+            ("wechat", { store.cancelClean(); store.page = .wechat; store.wechatChoice = WeChatChoice(categories: [.cache, .thumb, .hd, .video], age: .halfYear) }),
+            ("wechat-files", { store.browse(.wechat(.file, .any), title: WeChatCategory.file.title) }),
+            ("wechat-quit", { store.demoWeChatRunning = true; store.browser?.selectSuggested(); store.browser?.clean(store) }),
+            ("files", { store.cancelQuit(); store.demoWeChatRunning = false; store.browser = nil; store.page = .files; store.documents.selectSuggested() }),
             ("settings", { store.showSettings = true })
         ]
         Task {
@@ -42,7 +45,13 @@ enum DemoShots {
                 store.showSettings = false
                 for (name, enter) in states {
                     enter()
-                    try? await Task.sleep(for: .milliseconds(700))
+                    try? await Task.sleep(for: .milliseconds(500))
+                    for _ in 0..<10 {   // 失焦的玻璃会褪色；焦点可能被别的 App 抢走，等它稳定激活再截
+                        let wasKey = panel.isKeyWindow
+                        panel.makeKey()
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if wasKey && panel.isKeyWindow { break }
+                    }
                     capture(windows, to: "\(directory)/\(name)-\(scheme).png")
                 }
             }
@@ -50,7 +59,7 @@ enum DemoShots {
         }
     }
 
-    private static func record(_ windows: [Int], store: Store, to directory: String) {
+    private static func record(_ panel: NSPanel, _ windows: [Int], store: Store, to directory: String) {
         NSApp.appearance = NSAppearance(named: .aqua)
         let skip = store.items.first { $0.target.id == "xcode-derived" }
         let script: [(Double, () -> Void)] = [
@@ -59,14 +68,20 @@ enum DemoShots {
             (1.2, { store.askClean() }),
             (1.6, { store.confirmClean() }),
             (4.4, { withAnimation(.snappy(duration: 0.22)) { store.page = .wechat } }),
-            (2.2, { withAnimation(.snappy(duration: 0.22)) { store.page = .advice } }),
-            (1.4, { store.askAI() }),
-            (2.4, { NSApp.terminate(nil) })
+            (1.2, { store.toggle(WeChatCategory.video) }),
+            (1.2, { store.wechatChoice.age = .halfYear }),
+            (1.4, { store.cleanWeChat() }),
+            (1.8, { store.browse(.wechat(.file, .any), title: WeChatCategory.file.title) }),
+            (2.2, { store.browser = nil; store.page = .files }),
+            (1.8, { store.documents.selectSuggested() }),
+            (1.2, { store.documents.clean(store) }),
+            (2.0, { NSApp.terminate(nil) })
         ]
         Task {
             for (delay, step) in script {
                 try? await Task.sleep(for: .seconds(delay))
                 step()
+                panel.makeKey()
             }
         }
         let start = Date()
@@ -77,6 +92,7 @@ enum DemoShots {
                 let index = Int(Date().timeIntervalSince(start) * 15)
                 guard index >= frame else { return }
                 frame = index + 1
+                if !panel.isKeyWindow { panel.makeKey() }
                 capture(windows, to: String(format: "%@/%04d.png", directory, index))
             }
         }

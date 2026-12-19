@@ -14,6 +14,7 @@ SWEEP_SHOTS="$TMP/shots" "$BIN"
 SWEEP_SHOTS="$TMP/frames" SWEEP_FRAMES=1 "$BIN"
 
 for f in "$TMP"/shots/*.png; do
+  case "$f" in *wechat-files* | *wechat-quit*) continue ;; esac   # 只用来检查界面，文档里不放
   sips --matchTo "/System/Library/ColorSync/Profiles/sRGB Profile.icc" "$f" >/dev/null   # 屏幕是 P3，网页按 sRGB 显示
   cwebp -quiet -q 88 "$f" -o "docs/images/$(basename "$f" .png).webp"
 done

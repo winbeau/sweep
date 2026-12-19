@@ -11,6 +11,7 @@ struct WeChatTally {
     var skippedNoOriginal: Int64 = 0
     var skippedOrphan: Int64 = 0
     var skippedShared: Int64 = 0
+    var sizes = WeChatSizes()
     var eligible: [WeChatEligible] = []
 
     mutating func merge(_ o: WeChatTally) {
@@ -24,6 +25,7 @@ struct WeChatTally {
         skippedNoOriginal += o.skippedNoOriginal
         skippedOrphan += o.skippedOrphan
         skippedShared += o.skippedShared
+        sizes.merge(o.sizes)
         eligible += o.eligible
     }
 }
@@ -39,14 +41,20 @@ struct WeChatVisitor: TreeVisitor {
     }
 
     let root: String
-    let cutoff: Int64
-    let collectFiles: Bool
+    /// 各年龄段的分界，从近到远；第一个是「最近一天不动」
+    let cutoffs: [Int64]
+    /// 不为 nil 时，把这次要移走的文件收集起来
+    let choice: WeChatChoice?
     private(set) var tally = WeChatTally()
     private var files: [File] = []
 
-    init(root: String, cutoff: Int64, collectFiles: Bool) {
-        self.root = root; self.cutoff = cutoff; self.collectFiles = collectFiles
+    init(root: String, now: Int64, choice: WeChatChoice?) {
+        self.root = root; self.choice = choice
+        cutoffs = WeChatAge.allCases.map { now - Int64($0.rawValue) * 86400 }
     }
+
+    /// nil 表示太新，不动
+    private func bucket(_ modified: Int64) -> Int? { cutoffs.lastIndex { modified <= $0 } }
 
     mutating func file(root: Int, entry: RawEntry) {
         guard entry.isRegular else { return }
@@ -61,52 +69,70 @@ struct WeChatVisitor: TreeVisitor {
         let rule = Rule(directory: rel)
 
         var thumbs: [(File, String)] = []
-        var sizes: [String: Int64] = [:]
+        var siblings: [String: File] = [:]
         if rule.hasReplacements {
-            sizes.reserveCapacity(files.count)
-            for f in files { sizes[f.name] = f.size }
+            siblings.reserveCapacity(files.count)
+            for f in files where f.size > 0 { siblings[f.name] = f }
         }
-        var moving = Set<String>()
 
         for f in files {
             let kind = rule.kind(f.name, rel)
             tally.total += f.size
             tally.byKind[kind, default: 0] += f.size
 
-            guard let group = WeChat.groupOf(kind) else { tally.never += f.size; continue }
-            // 建议集以外的分组（原图、视频、转发、朋友圈…）都要人来判断
-            guard WeChat.suggestedGroups.contains(group) else { tally.window += f.size; continue }
-            // 跳过规则同 wxkit clean.rs
-            if f.modified > cutoff { tally.skippedRecent += f.size; continue }
-            if f.links > 1 { tally.skippedShared += f.size; continue }
+            guard let category = WeChatCategory.of(kind) else { tally.never += f.size; continue }
+            let suggested = WeChatCategory.suggested.contains(category)
+            if !suggested { tally.window += f.size }
 
-            switch group {
-            case "thumb":
-                thumbs.append((f, kind))   // 等本目录的高清图都定下来再看
-            case "img_hd":
-                let hasOriginal = WeChat.replacements(rel: f.name, kind: kind).contains { (sizes[$0.0] ?? 0) > 0 }
-                guard hasOriginal else { tally.skippedOrphan += f.size; continue }
-                moving.insert(f.name)
-                accept(f, kind, rel, nil)
+            // 跳过规则同 wxkit clean.rs
+            guard let age = bucket(f.modified) else {
+                if suggested { tally.skippedRecent += f.size }
+                continue
+            }
+            if f.links > 1 {
+                if suggested { tally.skippedShared += f.size }
+                continue
+            }
+            switch category {
+            case .thumb:
+                thumbs.append((f, kind))
+            case .hd:
+                guard WeChat.replacements(rel: f.name, kind: kind).contains(where: { siblings[$0.0] != nil }) else {
+                    tally.skippedOrphan += f.size; continue
+                }
+                accept(f, kind, category, age, rel, nil)
             default:
-                accept(f, kind, rel, nil)
+                accept(f, kind, category, age, rel, nil)
             }
         }
-        for (f, kind) in thumbs {
-            let keep = WeChat.replacements(rel: f.name, kind: kind).first {
-                (sizes[$0.0] ?? 0) > 0 && !moving.contains($0.0)
-            }
-            guard let keep else { tally.skippedNoOriginal += f.size; continue }
-            accept(f, kind, rel, rel + keep.0)
-        }
+        for (f, kind) in thumbs { judge(thumb: f, kind, rel, siblings) }
     }
 
-    private mutating func accept(_ f: File, _ kind: String, _ rel: String, _ replacement: String?) {
-        tally.suggested += f.size
-        tally.suggestedCount += 1
-        guard collectFiles else { return }
+    /// 缩略图只在原件留得下来时才移走：原件没了，它就是聊天里仅剩的预览。
+    private mutating func judge(thumb f: File, _ kind: String, _ rel: String, _ siblings: [String: File]) {
+        let candidates = WeChat.replacements(rel: f.name, kind: kind).compactMap { siblings[$0.0] }
+        // 高清图有原图时可能一起被移走，所以只有在没有原图的情况下才算数
+        guard let original = candidates.first else { tally.skippedNoOriginal += f.size; return }
+        let source: WeChatCategory = kind == "video_thumb" ? .video : .image
+        let isOriginal = !original.name.hasSuffix("_h.dat")
+        var keepsPreview = false
+        if isOriginal, original.links <= 1, let age = bucket(original.modified) {
+            tally.sizes.addPreview(of: source, bucket: age, f.size)
+            keepsPreview = choice?.moves(source, bucket: age) ?? false
+        }
+        accept(f, kind, .thumb, 0, rel, rel + original.name, skip: keepsPreview)
+    }
+
+    private mutating func accept(_ f: File, _ kind: String, _ category: WeChatCategory, _ age: Int,
+                                 _ rel: String, _ replacement: String?, skip: Bool = false) {
+        tally.sizes.add(category, bucket: age, f.size)
+        if WeChatCategory.suggested.contains(category) {
+            tally.suggested += f.size
+            tally.suggestedCount += 1
+        }
+        guard !skip, let choice, choice.moves(category, bucket: age) else { return }
         tally.eligible.append(WeChatEligible(path: root + "/" + rel + f.name, rel: rel + f.name,
-                                             bytes: f.size, kind: kind, replacement: replacement))
+                                             bytes: f.size, modified: f.modified, kind: kind, replacement: replacement))
     }
 
     /// 同一目录里的文件大多同类，目录级判一次就够，不必每个文件都切路径

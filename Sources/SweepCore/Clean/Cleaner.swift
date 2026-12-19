@@ -51,7 +51,7 @@ public enum Cleaner {
     private static func remove(_ item: ScanItem, dryRun: Bool, toTrash: Bool) -> String? {
         // 扫描之后情况可能变了，动手前重新校验
         if let err = Safety.validate(path: item.path, target: item.target) { return err.description }
-        if let app = item.target.requiresQuit, Sizing.isRunning(bundleID: app) { return "对应的 App 正在运行" }
+        if let app = item.target.requiresQuit, Sizing.isRunning(bundleID: app) { return "应用正在运行" }
         if dryRun { return nil }
 
         let fm = FileManager.default

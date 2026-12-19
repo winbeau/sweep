@@ -22,6 +22,15 @@ public enum LoginItem {
         return (try? data.write(to: URL(fileURLWithPath: plistPath), options: .atomic)) != nil
     }
 
+    /// 0.1 写的是 KeepAlive = true，退出后会被立刻拉起。改成只在崩溃时拉起，启动路径不变。
+    public static func migrate() {
+        guard let data = FileManager.default.contents(atPath: plistPath),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              plist["KeepAlive"] as? Bool == true,
+              let executable = (plist["ProgramArguments"] as? [String])?.first else { return }
+        install(executable: executable)
+    }
+
     public static func uninstall() {
         try? FileManager.default.removeItem(atPath: plistPath)
     }

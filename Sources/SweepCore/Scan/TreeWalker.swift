@@ -36,7 +36,7 @@ enum TreeWalker {
     static let defaultWorkers = max(2, min(6, ProcessInfo.processInfo.activeProcessorCount))
 
     static func walk<V: TreeVisitor>(roots: [String], workers: Int = defaultWorkers,
-                                     qos: QualityOfService = .userInitiated,
+                                     qos: QualityOfService = .userInitiated, recursive: Bool = true,
                                      makeVisitor: () -> V) -> [V] {
         let queue = WorkQueue()
         for (i, root) in roots.enumerated() {
@@ -50,7 +50,7 @@ enum TreeWalker {
             group.enter()
             let thread = Thread {
                 var visitor = visitors.take(w)
-                run(queue, &visitor)
+                run(queue, recursive, &visitor)
                 visitors.put(visitor, w)
                 group.leave()
             }
@@ -66,14 +66,14 @@ enum TreeWalker {
 
     private static let bufferSize = 128 * 1024
 
-    private static func run<V: TreeVisitor>(_ queue: WorkQueue, _ visitor: inout V) {
+    private static func run<V: TreeVisitor>(_ queue: WorkQueue, _ recursive: Bool, _ visitor: inout V) {
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufferSize, alignment: 16)
         defer { buffer.deallocate() }
         var found: [Job] = []
         while let job = queue.pop() {
             found.removeAll(keepingCapacity: true)
             read(job, buffer, &visitor, &found)
-            queue.finish(adding: found)
+            queue.finish(adding: recursive ? found : [])
         }
     }
 

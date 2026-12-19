@@ -4,7 +4,7 @@
 
 # Sweep
 
-**A disk cleaner that lives in your Mac's menu bar. What's safe to clear is already ticked, and it tells you what will just grow back.**
+**A disk cleaner for the macOS menu bar. See how much space caches, installers and WeChat files take up, tick what to remove, and clean.**
 
 [![Release](https://img.shields.io/github/v/release/winbeau/sweep?color=0A7CFF&label=release)](https://github.com/winbeau/sweep/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/winbeau/sweep/ci.yml?branch=main&label=CI)](https://github.com/winbeau/sweep/actions/workflows/ci.yml)
@@ -14,9 +14,9 @@
 
 **[Live demo](https://winbeau.github.io/sweep/)** · English · [简体中文](README.zh-CN.md)
 
-<img src="docs/images/demo.gif" width="420" alt="Demo: untick an item, clean, confirm, see the result, then switch to the WeChat and advice tabs">
+<img src="docs/images/demo.gif" width="420" alt="Demo: tick items, clean, confirm, then choose WeChat files by type">
 
-<sub>The demo uses made-up data (<code>SWEEP_DEMO=1</code>), nothing from a real machine. The app's interface is in Chinese for now.</sub>
+<sub>The demo uses made-up data (<code>SWEEP_DEMO=1</code>). The app is in Chinese for now.</sub>
 
 </div>
 
@@ -40,22 +40,22 @@ Requires macOS 14 or later, on Apple silicon or Intel. The Liquid Glass interfac
 <tr>
 <td><img src="docs/images/clean-light.webp" alt="Clean tab"></td>
 <td><img src="docs/images/wechat-light.webp" alt="WeChat tab"></td>
-<td><img src="docs/images/advice-dark.webp" alt="Advice tab in dark mode"></td>
+<td><img src="docs/images/files-dark.webp" alt="Files tab in dark mode"></td>
 </tr>
 </table>
 
 ## Usage
 
-Click the broom in the menu bar. The first line says whether you need to do anything. Below it, everything is grouped by how to treat it:
+Click the broom in the menu bar. Items are in four groups:
 
-| Group | What's in it | What Sweep does |
+| Group | What's in it | Default |
 |---|---|---|
-| **放心清** · Safe to clear | Caches from uv, npm, pip, Homebrew, Cargo, Go, Gradle, Xcode and Chrome, plus `target/debug` of each Rust project | Ticked for you; rebuilt when needed |
-| **删了就没了** · Gone for good | Trash, installers in Downloads, colima, Android emulators | Left unticked; you pick one by one |
-| **清了还会长回来** · Grows back | Caches you have already cleared three or more times | Left unticked; shows roughly how many days it takes to return |
-| **自己决定** · Up to you | WeChat files, `~/Papers`, installed apps, anything in a protected location | Shown only; click to open in Finder |
+| **缓存** · Caches | Caches from uv, npm, pip, Homebrew, Cargo, Go, Gradle, Xcode and Chrome, plus `target/debug` of each Rust project | Ticked; rebuilt when needed |
+| **删除后无法恢复** · Not recoverable | Trash, installers in Downloads, colima, Android emulators | Unticked; installers are listed one by one |
+| **反复增长的缓存** · Keeps growing | Caches you have already cleaned three or more times | Unticked; shows how many days they take to reach full size again |
+| **其他占用** · Other | WeChat files, `~/Papers`, installed apps, anything in a protected location | Display only; WeChat and Papers open a file list |
 
-Cleaning asks once more before it runs, because it **deletes permanently and skips the Trash**.
+Sweep asks for confirmation first. Files are **deleted permanently and skip the Trash**.
 
 - **Shortcuts:** ⌘R rescan, ⌘, settings, ⌘1 / ⌘2 / ⌘3 switch tabs, Esc back or close, ⌘Q quit.
 - **Daily scan:** 5 a.m. by default, read-only, and you can change the time.
@@ -63,19 +63,41 @@ Cleaning asks once more before it runs, because it **deletes permanently and ski
 
 ### WeChat
 
-Sweep only looks at files. It doesn't decrypt the databases and needs no key. It can clear caches, temporary files, and thumbnails or HD copies whose original is still there. Anything changed in the last 24 hours or shared through a hard link is skipped.
+Choose what to clean by type:
 
-Files first move to a quarantine folder, and you can put them back. Quarantine is on the same disk as WeChat, so the space is only freed once you delete it for good. Nothing runs while WeChat is open.
+| Type | Default | Notes |
+|---|---|---|
+| Caches and temporary files, thumbnails, HD copies | Ticked | Thumbnails only if the original is still there |
+| Mini programs and web pages, migration leftovers | Unticked | |
+| Images, videos, files, attachments in forwarded chats, Moments, stickers | Unticked | Can be limited to older than 1, 3, 6 or 12 months |
+| Chat history and account data | Not selectable | |
 
-### AI advice (optional)
+When you clean images or videos, their thumbnails are kept. Anything changed in the last 24 hours or shared through a hard link is skipped. Sweep doesn't decrypt the databases and needs no key.
 
-Works with any OpenAI-compatible endpoint. Create `~/.config/sweep/ai.json`:
+Files first move to a quarantine folder, and you can put them back. Quarantine is on the same disk as WeChat, so space is freed only when you delete from quarantine. Files are deleted automatically after 30 days; change that to 7 days, 90 days or never in settings, or restore and delete by hand on the WeChat tab at any time.
 
-```json
-{ "base_url": "https://api.deepseek.com", "model": "deepseek-chat", "api_key": "sk-..." }
-```
+You can click 清理 (Clean) while WeChat is open: Sweep asks first, quits WeChat if you allow it, then starts cleaning.
 
-The model looks things up through read-only tools: size per category, how often each was cleared, WeChat totals by type, and free space. There is no delete tool, and it never receives chat content, project names, file names or paths.
+Click the arrow next to a type to see the actual files, open them, and tick them one by one.
+
+### Files
+
+Lists office documents (PDF, Word, PowerPoint, Excel, iWork, WPS, OpenDocument) in Documents, Desktop, Downloads, `~/Papers` and WeChat, and finds identical copies.
+
+- **Duplicates are matched by content**, not by name. The copy to keep is chosen in this order: your own folders, Downloads, WeChat.
+- **Every file gets a suggestion**: delete, may delete or keep, with a reason such as duplicate, older version, installer or worth keeping.
+- **Nothing is ticked for you.** Click 选中 to tick the files suggested for deletion.
+- **Lists update right after cleaning.** Moved files disappear from every list at once, and the sizes follow.
+- **Everything can be recovered.** WeChat files go to quarantine, other files go to the Trash.
+- Code and paper projects (with `.git`, `package.json`, `.tex` and so on) are left out. Files that exist only in iCloud are never downloaded.
+
+### Model (optional)
+
+Suggestions work without one. Press ⌘, and enter an endpoint and key, then click 保存 (Save). Sweep fetches the model list; pick one or type a name. Suggestions are then based on file names too. Any OpenAI-compatible endpoint works, including local Ollama and LM Studio.
+
+Sweep asks before it sends any file names. If you agree, it sends file names, sizes, dates and the general location (Documents, Downloads, WeChat and so on), plus the names and sizes of cleanup items. It never sends file contents or full paths. The model can only suggest; it can't touch files.
+
+Settings are stored in `~/.config/sweep/ai.json`, readable only by you.
 
 ### Command line
 
@@ -83,21 +105,23 @@ Every release also includes the `sweep` command:
 
 ```bash
 sweep scan                    # read-only; --json for JSON, --fast to re-measure only what changed
-sweep clean                   # dry run of the safe group; --yes deletes, --trash moves to the Trash instead
-sweep clean --tier oneTime    # dry run of the gone-for-good group; also needs --yes
+sweep clean                   # preview caches; --yes deletes, --trash moves to the Trash instead
+sweep clean --tier oneTime    # preview the not-recoverable group; also needs --yes
 sweep history                 # how often things were cleared and how fast they return
 sweep insights                # suggestions for this Mac
-sweep wechat                  # WeChat usage; --restore <batch> puts files back
+sweep wechat                  # WeChat usage; --restore <batch> puts one batch back
 sweep index                   # changes between scans; --record saves one now
-sweep ai --ask                # ask the model; --models lists them, --model <name> switches
+sweep files                   # office documents and duplicates; --duplicates lists every group
+sweep advise --ask            # ask the model; --models lists models, --model <name> switches
 sweep loginitem install       # launch at login; uninstall to stop
 sweep whitelist               # show the whitelist
 ```
 
-## Why it won't delete the wrong thing
+## Safety
 
 - **Only registered locations.** There is no "anything not blacklisted" rule. A path must be one of the directories in [`Targets.swift`](Sources/SweepCore/Model/Targets.swift).
-- **Protected folders are refused outright,** subfolders included: Documents, Desktop, Pictures, Mail, Keychains, `Library/Application Support` and more.
+- **Protected folders are refused outright,** subfolders included: Documents, Desktop, Pictures, Mail, Keychains, `Library/Application Support` and more. Files in Documents and Desktop only move to the Trash when you tick them in the Files tab.
+- **Duplicates are checked again before moving.** If the copy to keep is gone or has changed, the others stay put.
 - **No symlinks, no other volumes.** A link to your NAS is never followed.
 - **Checked again right before deleting.** If a folder was swapped or an app reopened since the scan, it stops.
 - **No `sudo`.** Only your home folder.
@@ -118,6 +142,7 @@ How:
 
 - `getattrlistbulk` returns sizes for a batch of files per system call, and six threads share one directory queue so a single big folder can't hold up the rest. Results match `du` to the byte, and a test checks that.
 - When you reopen the panel, Sweep asks the system's file event log which folders changed and reuses the last size for the others. Manual and daily scans always measure everything.
+- After cleaning, Sweep subtracts the moved files from the lists and sizes first, then measures only the folders it touched in the background and updates the local index.
 - The last result is stored locally, so the panel opens with content while the scan runs in the background. There is no polling and no idle animation.
 
 ## Build from source
@@ -129,7 +154,7 @@ git clone https://github.com/winbeau/sweep.git
 cd sweep
 swift build && swift test
 ./scripts/install.sh                 # build and install to /Applications; --login to launch at login
-VERSION=0.2.0 ./scripts/release.sh   # dist/*.dmg, *.zip and SHA256SUMS
+VERSION=0.3.0 ./scripts/release.sh   # dist/*.dmg, *.zip and SHA256SUMS
 ```
 
 ## Project layout
@@ -143,6 +168,7 @@ Sources/
     WeChat/         WeChat classification and quarantine
     Storage/        cleanup log, snapshots, insights, schedule
     AI/             OpenAI-compatible calls and read-only tools
+    Files/          File lists, duplicates, per-file suggestions
   SweepApp/         the menu bar app (App/ Model/ Views/ Resources/)
   SweepCLI/         the sweep command
 Tests/              unit tests; deletion tests run for real in a temporary home folder

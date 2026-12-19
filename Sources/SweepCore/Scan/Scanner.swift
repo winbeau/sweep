@@ -8,20 +8,21 @@ public enum Scanner {
     }
 
     /// - Parameter incremental: 只重量上次扫描之后有变动的目录
-    public static func scan(includeRust: Bool = true, incremental: Bool = false,
+    public static func scan(includeRust: Bool = true, incremental: Bool = false, touched: Set<String> = [],
                             qos: DispatchQoS.QoSClass = .userInitiated) async -> [ScanItem] {
         await withCheckedContinuation { done in
             DispatchQueue.global(qos: qos).async {
-                done.resume(returning: scanSync(includeRust: includeRust, incremental: incremental,
+                done.resume(returning: scanSync(includeRust: includeRust, incremental: incremental, touched: touched,
                                                 background: qos == .utility))
             }
         }
     }
 
-    static func scanSync(includeRust: Bool, incremental: Bool, background: Bool) -> [ScanItem] {
+    static func scanSync(includeRust: Bool, incremental: Bool, touched: Set<String> = [],
+                         background: Bool) -> [ScanItem] {
         let list = targets(includeRust: includeRust)
         let paths = list.map { Paths.expand($0.template) }
-        let sizes = SizeCache.measure(paths, incremental: incremental, qos: background ? .utility : .userInitiated)
+        let sizes = SizeCache.measure(paths, incremental: incremental, touched: touched, qos: background ? .utility : .userInitiated)
         let history = History.treadmillIndex()
         let items = zip(list, zip(paths, sizes)).map { target, measured in
             let (path, bytes) = measured

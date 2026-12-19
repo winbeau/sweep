@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sweep</title>
-<meta name="description" content="住在菜单栏里的 macOS 磁盘清理工具。能放心清的已经勾好，清了还会长回来的它会告诉你。">
+<meta name="description" content="列出缓存、安装包和微信文件占用的空间，勾选后清理。缓存默认选中，个人文件不会。">
 <meta property="og:title" content="Sweep">
-<meta property="og:description" content="A disk cleaner in your Mac's menu bar. What's safe to clear is already ticked.">
+<meta property="og:description" content="A disk cleaner for the Mac menu bar: caches, installers and WeChat files.">
 <meta property="og:image" content="https://winbeau.github.io/sweep/assets/og.jpg">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -34,13 +34,13 @@
 
   <div class="stage">
     <div class="pitch">
-      <h1 data-i18n="title">一眼知道该清什么</h1>
-      <p data-i18n="lede">住在菜单栏里的 macOS 磁盘清理工具。能放心清的已经勾好，清了还会长回来的它会告诉你。</p>
+      <h1 data-i18n="title">在菜单栏清理 Mac 磁盘</h1>
+      <p data-i18n="lede">列出缓存、安装包和微信文件占用的空间，勾选后清理。缓存默认选中，个人文件不会。</p>
       <div class="cta">
         <a class="btn" href="https://github.com/winbeau/sweep/releases/latest"><span data-i18n="download">下载 macOS 版</span></a>
-        <span class="meta"><span id="version">v0.2.0</span> · macOS 14+</span>
+        <span class="meta"><span id="version">v0.3.0</span> · macOS 14+</span>
       </div>
-      <p class="try" data-i18n="try">面板可以直接操作，里面的数据是编造的。</p>
+      <p class="try" data-i18n="try">面板可以操作，数据为虚构。</p>
     </div>
     <div class="panel-slot"><div class="panel" id="panel" lang="zh-CN" role="region" aria-label="Sweep 面板演示"></div></div>
   </div>
@@ -48,33 +48,34 @@
 
 <main>
   <section class="block">
-    <h2 data-i18n="groups.title">按该怎么对待它来分，不按技术类别</h2>
+    <h2 data-i18n="groups.title">清理内容</h2>
     <dl class="groups">
-      <div><dt><i style="--c:#4da3ff"></i><span data-i18n="g1">放心清</span></dt><dd data-i18n="g1.d">包管理器、编译器和浏览器的缓存。删了会自动重建，所以默认勾好。</dd></div>
-      <div><dt><i style="--c:#f3a683"></i><span data-i18n="g2">删了就没了</span></dt><dd data-i18n="g2.d">废纸篓、下载的安装包、虚拟机。里面的内容找不回来，由你逐个挑。</dd></div>
-      <div><dt><i style="--c:#c79be0"></i><span data-i18n="g3">清了还会长回来</span></dt><dd data-i18n="g3.d">已经清过三次以上的缓存。它会告诉你大约几天长回来，急着腾空间时再清。</dd></div>
-      <div><dt><i style="--c:#9fb0cc"></i><span data-i18n="g4">自己决定</span></dt><dd data-i18n="g4.d">微信文件、论文、应用。这些是你的数据，只显示大小，点一下在访达里打开。</dd></div>
+      <div><dt><i style="--c:#4da3ff"></i><span data-i18n="g1">缓存</span></dt><dd data-i18n="g1.d">uv、npm、Homebrew、Xcode、Rust、Chrome 等。需要时会重新生成，默认选中。</dd></div>
+      <div><dt><i style="--c:#f3a683"></i><span data-i18n="g2">删除后无法恢复</span></dt><dd data-i18n="g2.d">废纸篓、下载的安装包、Android 模拟器。默认不选，安装包逐个列出。</dd></div>
+      <div><dt><i style="--c:#c79be0"></i><span data-i18n="g3">反复增长的缓存</span></dt><dd data-i18n="g3.d">已经清理过 3 次以上的缓存，会显示大约几天恢复原大小。</dd></div>
+      <div><dt><i style="--c:#9fb0cc"></i><span data-i18n="g4">微信文件</span></dt><dd data-i18n="g4.d">按类别和时间选择，也可以点进去逐个选文件。清理后可还原，聊天记录不会改动。</dd></div>
+      <div><dt><i style="--c:#7fd1b9"></i><span data-i18n="g5">办公文件和重复文件</span></dt><dd data-i18n="g5.d">找出文稿、桌面、下载和微信里内容相同的 PDF、Word、PowerPoint 和 Excel，并建议保留哪一份。</dd></div>
     </dl>
   </section>
 
   <section class="block">
-    <h2 data-i18n="speed.title">约 100 万个文件，几秒扫完</h2>
-    <div class="bars" role="img" aria-label="扫描耗时：旧版 15.4 秒，现在完整扫描 3.3 秒，没有变动时 0.05 秒">
-      <div><span data-i18n="b1">旧版，调用 du</span><i style="--w:100%"></i><b>15.4 s</b></div>
-      <div class="now"><span data-i18n="b2">现在，完整扫描</span><i style="--w:21.4%"></i><b>3.3 s</b></div>
-      <div class="now"><span data-i18n="b3">现在，没有变动时</span><i style="--w:.4%"></i><b>0.05 s</b></div>
+    <h2 data-i18n="speed.title">扫描速度</h2>
+    <div class="bars" role="img" aria-label="扫描耗时：v0.1 15.4 秒，完整扫描 3.3 秒，没有变动时 0.05 秒">
+      <div><span data-i18n="b1">v0.1，调用 du</span><i style="--w:100%"></i><b>15.4 s</b></div>
+      <div class="now"><span data-i18n="b2">完整扫描</span><i style="--w:21.4%"></i><b>3.3 s</b></div>
+      <div class="now"><span data-i18n="b3">文件没有变动时</span><i style="--w:.4%"></i><b>0.05 s</b></div>
     </div>
-    <p class="note" data-i18n="speed.note">在一台 6 个性能核的 Apple 芯片 Mac 上实测，完整扫描多次在 3.3 到 4.7 秒之间。空闲时不占 CPU，内存约 16 MB。</p>
+    <p class="note" data-i18n="speed.note">约 100 万个文件，在一台 6 个性能核的 Apple 芯片 Mac 上实测，完整扫描多次在 3.3 到 4.7 秒之间。空闲时 CPU 占用为 0，内存约 16 MB。</p>
   </section>
 
   <section class="block">
-    <h2 data-i18n="safe.title">它不会做的事</h2>
+    <h2 data-i18n="safe.title">安全</h2>
     <ul class="nots">
-      <li data-i18n="s1">不删没登记过的位置。文稿、桌面、邮件、钥匙串连子目录都拒绝。</li>
-      <li data-i18n="s2">不跟随符号链接，不会顺着删到 NAS 上。</li>
-      <li data-i18n="s3">不定时自动删除。每天自动做的只有扫描。</li>
-      <li data-i18n="s4">不解密微信数据库。能清的先移到隔离区，可以还原。</li>
-      <li data-i18n="s5">不给 AI 删除的能力，也不把项目名、文件名和路径发给它。</li>
+      <li data-i18n="s1">缓存只从已登记的位置删除。文稿和桌面里的文件，逐个勾选后才会移到废纸篓。</li>
+      <li data-i18n="s2">不跟随符号链接，不处理其他磁盘。</li>
+      <li data-i18n="s3">每天自动执行的只有扫描，不会自动删除。</li>
+      <li data-i18n="s4">不解密微信数据库。微信文件先移到隔离区。</li>
+      <li data-i18n="s5">文件建议可以离线给出。连接模型并同意后，只发送文件名、大小和日期，不发送内容和路径。</li>
     </ul>
   </section>
 
@@ -82,9 +83,9 @@
     <h2 data-i18n="install.title">安装</h2>
     <ol class="steps">
       <li><a href="https://github.com/winbeau/sweep/releases/latest" data-i18n="i1">下载 DMG</a><span data-i18n="i1.d">，打开后把 Sweep 拖进「应用程序」。</span></li>
-      <li><span data-i18n="i2">应用没有经过苹果公证，第一次打开前运行一次：</span>
+      <li><span data-i18n="i2">应用未经苹果公证，首次打开前运行一次：</span>
         <div class="code"><code id="cmd">xattr -dr com.apple.quarantine /Applications/Sweep.app</code><button type="button" id="copy" data-i18n="copy">复制</button></div></li>
-      <li><span data-i18n="i3">想看到微信和废纸篓，在「完全磁盘访问权限」里打开 Sweep。</span></li>
+      <li><span data-i18n="i3">如需清理微信和废纸篓，在「完全磁盘访问权限」中允许 Sweep。</span></li>
     </ol>
   </section>
 </main>

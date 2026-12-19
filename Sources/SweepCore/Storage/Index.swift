@@ -10,7 +10,8 @@ public enum SweepIndex {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: Paths.support, withIntermediateDirectories: true)
         var db: OpaquePointer?
-        if sqlite3_open(dbPath, &db) != SQLITE_OK { return nil }
+        guard sqlite3_open(dbPath, &db) == SQLITE_OK else { sqlite3_close(db); return nil }
+        sqlite3_busy_timeout(db, 3000)   // 撞上别的读写就等，不然这次写入会被丢掉
         let ddl = """
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS snapshots(
@@ -52,7 +53,7 @@ public enum SweepIndex {
         }
 
         let now = Int64(Date().timeIntervalSince1970)
-        exec(db, "BEGIN;")
+        exec(db, "BEGIN IMMEDIATE;")
         exec(db, "INSERT INTO snapshots(ts,free_bytes,total_bytes) VALUES(\(now),\(free),\(total));")
         let sid = sqlite3_last_insert_rowid(db)
         insert(db, "INSERT INTO item_sizes(snapshot_id,item,bytes,tier) VALUES(?,?,?,?)", sid,

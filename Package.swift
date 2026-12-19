@@ -13,6 +13,7 @@ let package = Package(
         .target(name: "SweepCore", linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "sweep", dependencies: ["SweepCore"], path: "Sources/SweepCLI"),
         .executableTarget(name: "SweepApp", dependencies: ["SweepCore"], resources: [.process("Resources")]),
-        .testTarget(name: "SweepCoreTests", dependencies: ["SweepCore"])
+        .testTarget(name: "SweepCoreTests", dependencies: ["SweepCore"]),
+        .testTarget(name: "SweepAppTests", dependencies: ["SweepApp", "SweepCore"])
     ]
 )

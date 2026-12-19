@@ -39,7 +39,7 @@ public enum AIAgent {
 
         ts.append(Tool(
             name: "get_wechat_plan",
-            description: "微信专清的三档数据：总占用、低风险可清、需窗口、永不清，以及各分类大小。",
+            description: "微信占用：总量、默认可清理的缓存、用户可自选的聊天内容、不可清理的数据，以及各分类大小。",
             parameters: ["type": "object", "properties": [:], "required": []],
             handler: { _ in
                 let o: [String: Any] = [
@@ -116,13 +116,12 @@ public enum AIAgent {
     public static func run(prompt: String, items: [ScanItem], wechat: WeChatPlan) async -> String? {
         guard let cfg = AIConfig.load() else { return nil }
         let tools = makeTools(items: items, wechat: wechat)
-        let base = cfg.baseURL.hasSuffix("/") ? cfg.baseURL : cfg.baseURL + "/"
-        guard let url = URL(string: base + "chat/completions") else { return nil }
 
         let system = """
         你是 macOS 磁盘清理顾问。你有工具可以查询本机磁盘占用和清理候选。
         回答问题前先用工具取数，不要凭猜；数据里没有的东西不要编造。
-        输出中文、分点，说明能省多少、做什么、风险；只给建议，不要给破坏性命令。
+        用中文回答，最多 4 条，按可释放空间从大到小排。每条两行：第一行加粗写项目名和大小，第二行写删除后的影响。
+        不写开场白、总结、比喻和表情，不用“你可以”“建议您”这类客套。不给删除命令。
         """
 
         var messages: [[String: Any]] = [
@@ -146,11 +145,9 @@ public enum AIAgent {
             body["stream"] = false
 
             guard let payload = try? JSONSerialization.data(withJSONObject: body) else { return nil }
-            var req = URLRequest(url: url)
+            guard var req = cfg.request("chat/completions", timeout: 90) else { return nil }
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("Bearer \(cfg.apiKey)", forHTTPHeaderField: "Authorization")
-            req.timeoutInterval = 90
             req.httpBody = payload
 
             guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -184,6 +181,6 @@ public enum AIAgent {
             }
             return nil
         }
-        return "（超过工具调用轮数上限，可能是查询陷入循环）"
+        return "查询次数过多，已停止。请重试。"
     }
 }

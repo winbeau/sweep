@@ -10,15 +10,17 @@ final class SweepPanel: NSPanel {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
     private var panel: SweepPanel?
     private let store = Store()
     private var clickMonitor: Any?
     private var hiddenAt = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
+        NSApp.mainMenu = Self.editMenu()
+        // 截图时不放图标，免得菜单栏上多出一把扫帚
+        if !isPinned { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
+        if let button = statusItem?.button {
             button.title = ""
             button.image = nil
             button.isBordered = false
@@ -35,13 +37,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    /// 菜单本身看不见，但没有它，输入框里的 ⌘V、⌘C 不起作用
+    private static func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "编辑")
+        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let main = NSMenu()
+        main.addItem(withTitle: "", action: nil, keyEquivalent: "")
+        main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
+        return main
+    }
+
     private func makePanel() -> SweepPanel {
-        let content = glassPanel(content: PanelView().environment(store))
-        let p = SweepPanel(contentRect: NSRect(origin: .zero, size: content.frame.size),
+        let content = NSHostingView(rootView: PanelView { [weak self] in self?.hide() }.environment(store))
+        content.sizingOptions = []
+        content.frame = NSRect(origin: .zero, size: PanelMetrics.windowSize)
+        let p = SweepPanel(contentRect: content.frame,
                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false   // 玻璃自带投影；窗口投影会在圆角外露出方形边
+        p.ignoresMouseEvents = false   // 玻璃之间是透明的，不让点击漏到后面的窗口
         p.level = .popUpMenu
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.hidesOnDeactivate = false
@@ -61,15 +80,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func show() {
-        guard let button = statusItem.button, let window = button.window else { return }
         let p = panel ?? makePanel()
         panel = p
         store.panelWillShow()
 
-        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
-        let size = PanelMetrics.size
+        let window = statusItem?.button?.window
+        let screen = (window?.screen ?? NSScreen.main)?.visibleFrame
+        let anchor = statusItem?.button.flatMap { b in window?.convertToScreen(b.convert(b.bounds, to: nil)) }
+            ?? NSRect(x: screen?.maxX ?? 0, y: screen?.maxY ?? 0, width: 0, height: 0)
+        let size = NSSize(width: PanelMetrics.width, height: PanelMetrics.maxHeight)
         var origin = NSPoint(x: anchor.midX - size.width / 2, y: anchor.minY - size.height - 6)
-        if let area = (window.screen ?? NSScreen.main)?.visibleFrame {
+        if let area = screen {
             origin.x = min(max(origin.x, area.minX + 8), area.maxX - size.width - 8)
             origin.y = max(origin.y, area.minY + 8)
         }
@@ -87,8 +108,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func cancel() {
-        if store.cleanState == .confirming { store.cancelClean() }
+        if store.quitStep == .asking { store.cancelQuit() }
+        else if store.cleanState == .confirming { store.cancelClean() }
         else if store.showSettings { store.showSettings = false }
+        else if store.browser != nil { store.browser = nil }
         else { hide() }
     }
 

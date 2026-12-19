@@ -5,7 +5,7 @@ import SweepCore
 /// 面板的全部状态。耗时的事（扫描、删除、读配置）都在后台线程做，这里只收结果。
 @MainActor @Observable
 final class Store {
-    enum Page: Hashable { case clean, wechat, advice }
+    enum Page: Hashable { case clean, wechat, files }
 
     enum CleanState: Equatable {
         case idle
@@ -19,7 +19,6 @@ final class Store {
     // 扫描结果
     private(set) var items: [ScanItem] = []
     private(set) var groups: [ScanGroup] = []
-    private(set) var insights: [Insight] = []
     private(set) var freeBytes: Int64 = 0
     private(set) var totalBytes: Int64 = 0
     private(set) var lastScan: Date?
@@ -33,26 +32,51 @@ final class Store {
     // 微信
     private(set) var wechat: WeChatPlan?
     private(set) var wechatAccess = WeChatAccess.missing
-    private(set) var wechatRunning = false
+    /// 要先退出微信才能继续时，问用户的那一步
+    enum QuitStep { case asking, quitting, failed }
+    private(set) var quitStep: QuitStep?
+    @ObservationIgnored private var afterQuit: (() -> Void)?
+    @ObservationIgnored var demoWeChatRunning = false
     private(set) var wechatBusy = false
     private(set) var wechatMessage = ""
+    private(set) var wechatDetail = ""
+    /// 勾了哪些类别。只记在内存里：聊天内容不该因为上次勾过就一直勾着。
+    var wechatChoice = WeChatChoice()
     private(set) var quarantine: [QuarantineBatch] = []
 
-    // AI
-    private(set) var aiConfigured = false
-    private(set) var aiText = ""
-    private(set) var aiRunning = false
+    // 模型
+    private(set) var config = AIConfig()
     private(set) var models: [String] = []
-    private(set) var selectedModel = ""
+    private(set) var modelStatus = ""
+    private(set) var connecting = false
+    @ObservationIgnored private var fetching: Task<Void, Never>?
+    /// 用户同不同意把文件名发给模型；nil 是还没问过
+    private(set) var sharesNames: Bool?
+    private(set) var groupNotes: [String: String] = [:]
+    var modelReady: Bool { config.isUsable }
 
     // 设置
     private(set) var scheduleHour = 5
     private(set) var scheduleMinute = 0
+    /// 隔离区里的文件放满几天后自动删除，0 为从不
+    private(set) var quarantineDays = 30
     private(set) var launchAtLogin = false
 
     // 导航
     var page = Page.clean
     var showSettings = false
+    /// 正在看的文件列表；nil 时显示标签页
+    var browser: FileBrowser?
+    let documents = FileBrowser(.documents, title: "文件")
+    /// 变了就说明列表要重新读磁盘（手动刷新、还原、没移成）。已知移走了哪些时不用读，直接从列表去掉。
+    private(set) var fileEpoch = 0
+    /// 正在移动的文件
+    @ObservationIgnored private(set) var inFlight = Set<String>()
+    /// 每清理一次加一。清理之前开始的扫描，结果是旧的，不能用。
+    @ObservationIgnored private var generation = 0
+    /// 清理动过、还没重新量的路径
+    @ObservationIgnored private var touched = Set<String>()
+    @ObservationIgnored private var recordNow = false
 
     @ObservationIgnored private var timer: DispatchSourceTimer?
     @ObservationIgnored private var userTouchedSelection = false
@@ -64,6 +88,10 @@ final class Store {
         let defaults = UserDefaults.standard
         scheduleHour = defaults.object(forKey: "sweepScheduleHour") as? Int ?? 5
         scheduleMinute = defaults.object(forKey: "sweepScheduleMinute") as? Int ?? 0
+        quarantineDays = defaults.object(forKey: "sweepQuarantineDays") as? Int ?? 30
+        sharesNames = defaults.object(forKey: "sweepShareNames") as? Bool
+        groupNotes = defaults.dictionary(forKey: "sweepGroupNotes") as? [String: String] ?? [:]
+        config = AIConfig.stored() ?? AIConfig()
         if let last = Scanner.loadLast() {
             apply(items: last.items.map { $0.refreshed() }, wechat: last.wechat, date: last.date,
                   free: Sizing.freeBytes(), total: Sizing.totalBytes())
@@ -82,7 +110,7 @@ final class Store {
         return ratio < 0.10 ? .critical : ratio < 0.20 ? .tight : .good
     }
 
-    /// 现在就能安全清掉的量（缓存档，不含清了还会长回来的）
+    /// 现在就能安全清掉的量（缓存档，不含反复增长的）
     var easyBytes: Int64 { easyItems.reduce(0) { $0 + $1.bytes } }
     private var easyItems: [ScanItem] {
         items.filter { $0.target.tier == .reclaimable && $0.canSelect && !$0.isTreadmill && $0.bytes >= Self.noise }
@@ -100,7 +128,9 @@ final class Store {
         guard !isDemo else { return }
         if case .finished = cleanState { cleanState = .idle }
         if cleanState == .confirming { cleanState = .idle }
-        wechatMessage = ""
+        clearWeChatMessage()
+        if quitStep != .quitting { cancelQuit() }
+        (browser ?? (page == .files ? documents : nil))?.panelWillShow(self)
         showSettings = false
         items = items.map { $0.refreshed() }
         regroup()
@@ -108,7 +138,10 @@ final class Store {
         if lastScan.map({ Date().timeIntervalSince($0) > 60 }) ?? true { refresh(incremental: true) }
     }
 
-    func rescan() { refresh(incremental: false) }
+    func rescan() {
+        refresh(incremental: false)
+        fileEpoch += 1
+    }
 
     private func refresh(incremental: Bool, background: Bool = false) {
         guard !isDemo else { return }
@@ -117,24 +150,44 @@ final class Store {
             return
         }
         scanning = true
+        let generation = generation, touched = touched
         Task {
             let qos: DispatchQoS.QoSClass = background ? .utility : .userInitiated
-            async let scanned = Scanner.scan(incremental: incremental, qos: qos)
+            async let scanned = Scanner.scan(incremental: incremental, touched: touched, qos: qos)
             async let plan = Task.detached(priority: background ? .utility : .userInitiated) {
-                WeChat.scan(collectFiles: false, qos: background ? .utility : .userInitiated).plan
+                WeChat.scan(qos: background ? .utility : .userInitiated).plan
             }.value
             let (items, wechat) = await (scanned, plan)
             let (free, total) = await Task.detached { (Sizing.freeBytes(), Sizing.totalBytes()) }.value
+            scanning = false
+            guard generation == self.generation else {   // 扫描期间又清理过，这份结果会把删掉的带回来
+                refresh(incremental: incremental && !rescanQueued)
+                return
+            }
+            self.touched.subtract(touched)
             let now = Date()
             apply(items: items, wechat: wechat, date: now, free: free, total: total)
-            scanning = false
+            // 平时半小时记一次；清理过就立刻记
+            let interval: TimeInterval = recordNow ? 0 : 1800
+            recordNow = false
             Task.detached(priority: .utility) {
                 Scanner.saveLast(LastScan(date: now, items: items, wechat: wechat))
-                SweepIndex.record(items: items, wechat: wechat, free: free, total: total)
+                SweepIndex.record(items: items, wechat: wechat, free: free, total: total, minInterval: interval)
             }
             loadSide()
+            updateGroupNotes()
             if rescanQueued { rescanQueued = false; refresh(incremental: false) }
         }
+    }
+
+    /// 清理之后：旧的扫描作废，只重量动过的目录，并更新索引
+    private func settle(_ paths: some Sequence<String>) {
+        generation += 1
+        touched.formUnion(paths)
+        recordNow = true
+        guard !isDemo else { return }
+        refresh(incremental: true)
+        loadSide()
     }
 
     func apply(items: [ScanItem], wechat: WeChatPlan?, date: Date, free: Int64, total: Int64) {
@@ -143,7 +196,6 @@ final class Store {
         freeBytes = free
         totalBytes = total
         lastScan = date
-        insights = Insights.build(items: items, free: free, total: total)
         if !userTouchedSelection { selection = Set(easyItems.map(\.id)) }
         regroup()
     }
@@ -159,20 +211,15 @@ final class Store {
     private func loadSide() {
         Task {
             let side = await Task.detached(priority: .userInitiated) {
-                (config: AIConfig.load()?.model,
-                 access: WeChat.isInstalled ? WeChatAccess.ready
+                (access: WeChat.isInstalled ? WeChatAccess.ready
                     : WeChat.permissionBlocked() ? .blocked : .missing,
-                 running: WeChat.isWeChatRunning(),
                  free: Sizing.freeBytes(),
                  quarantine: WeChat.quarantined(),
                  login: LoginItem.isInstalled)
             }.value
             freeBytes = side.free
-            aiConfigured = side.config != nil
-            if let model = side.config { selectedModel = model }
             wechatAccess = side.access
-            wechatRunning = side.running
-            quarantine = side.quarantine
+            if !wechatBusy { quarantine = side.quarantine; purgeExpired() }
             launchAtLogin = side.login
             if page == .wechat && side.access == .missing && quarantine.isEmpty { page = .clean }
         }
@@ -220,7 +267,8 @@ final class Store {
             }.value
             finishClean(bytes: result.deletedBytes, failures: result.failed.map { "\($0.0)：\($0.1)" })
             removeFromList(Set(result.deleted.map(\.id)))
-            rescan()
+            freeBytes += result.deletedBytes   // 先按删掉的量算，重量之后再校正
+            settle(chosen.map(\.path))
         }
     }
 
@@ -229,7 +277,7 @@ final class Store {
     }
 
     func finishClean(bytes: Int64, failures: [String]) {
-        cleanState = .finished(bytes > 0 ? "已清掉 \(Fmt.bytes(bytes))" : "没有清掉任何东西", failures: failures)
+        cleanState = .finished(bytes > 0 ? "已删除 \(Fmt.bytes(bytes))" : "未删除任何文件", failures: failures)
         userTouchedSelection = false
     }
 
@@ -241,78 +289,244 @@ final class Store {
 
     // MARK: 微信
 
-    func cleanWeChat() {
+    var wechatSelectedBytes: Int64 { wechat?.sizes.total(wechatChoice) ?? 0 }
+
+    func toggle(_ category: WeChatCategory) {
+        wechatChoice.categories.formSymmetricDifference([category])
+        clearWeChatMessage()
+    }
+
+    func clearWeChatMessage() { wechatMessage = ""; wechatDetail = "" }
+
+    func cleanWeChat() { afterWeChatQuits { [self] in startCleanWeChat() } }
+
+    private func startCleanWeChat() {
+        let choice = wechatChoice
+        if isDemo { Demo.cleanWeChat(self, choice); return }
         runWeChat {
-            let r = WeChat.cleanSuggested()
-            return r.ok ? "已把 \(Fmt.bytes(r.added))（\(r.count) 个文件）移到隔离区" : "没有执行：请先退出微信"
+            let r = WeChat.clean(choice)
+            guard r.ok else { return (("未能清理", "请先退出微信"), []) }
+            return (("已移走 \(Fmt.bytes(r.added))", "可在隔离区还原或删除"), r.moved)
+        } then: { store, moved in
+            if !moved.isEmpty { store.wechatChoice = WeChatChoice(age: choice.age) }
+            store.subtract(wechat: moved.map { ($0.category, $0.bytes, $0.modified) })
+            store.dropFromLists(Set(moved.map(\.path)))
         }
     }
 
-    func restoreWeChat(_ batch: QuarantineBatch) {
+    var quarantineBytes: Int64 { quarantine.reduce(0) { $0 + $1.bytes } }
+
+    /// 还原和删除都针对整个隔离区；单独还原一批用命令行 `sweep wechat --restore`
+    func restoreWeChat() { afterWeChatQuits { [self] in startRestore() } }
+
+    private func startRestore() {
+        let batches = quarantine.map(\.id)
+        if isDemo { Demo.settle(self, freed: false); return }
         runWeChat {
-            if WeChat.isWeChatRunning() { return "没有执行：请先退出微信" }
-            let r = WeChat.restore(batch: batch.id)
-            return r.ok ? "已还原 \(r.count) 个文件" : "还原失败：找不到清单"
-        }
+            if WeChat.isWeChatRunning() { return (("未能还原", "请先退出微信"), []) }
+            let results = batches.map { WeChat.restore(batch: $0) }
+            let count = results.reduce(0) { $0 + $1.count }
+            guard count > 0 else { return (("未能还原", results.allSatisfy(\.ok) ? "原位置已有同名文件" : "找不到文件清单"), []) }
+            return (("已还原 \(count) 个文件", WeChat.quarantined().isEmpty ? "隔离区已清空" : "其余文件的原位置已有同名文件"), [])
+        } then: { store, _ in store.fileEpoch += 1 }
     }
 
-    func purgeWeChat(_ batch: QuarantineBatch) {
-        runWeChat { WeChat.purge(batch: batch.id) ? "已腾出 \(Fmt.bytes(batch.bytes))" : "删除失败" }
-    }
-
-    private func runWeChat(_ work: @escaping @Sendable () -> String) {
+    func purgeWeChat() {
+        let batches = quarantine, bytes = quarantineBytes
+        if isDemo { Demo.settle(self, freed: true); return }
         guard !wechatBusy else { return }
-        if isDemo { wechatMessage = "演示模式，不会动任何文件"; return }
+        quarantine = []   // 先从界面去掉；没删成的话 loadSide 会把它读回来
+        runWeChat {
+            let ok = batches.map { WeChat.purge(batch: $0.id) }.allSatisfy { $0 }
+            return (ok ? ("已删除 \(Fmt.bytes(bytes))", "空间已释放") : ("未能全部删除", "部分文件无法访问"), [])
+        } then: { _, _ in }
+    }
+
+    /// 放满设定天数的批次自动删掉。启动、每日扫描和打开面板时检查。
+    private func purgeExpired() {
+        let old = WeChat.expired(quarantine, days: quarantineDays)
+        guard !old.isEmpty, !wechatBusy, quitStep == nil else { return }
+        wechatBusy = true
+        quarantine.removeAll { old.contains($0) }
+        Task {
+            let (left, free) = await Task.detached(priority: .utility) {
+                old.forEach { _ = WeChat.purge(batch: $0.id) }
+                return (WeChat.quarantined(), Sizing.freeBytes())
+            }.value
+            quarantine = left
+            freeBytes = free
+            wechatBusy = false
+        }
+    }
+
+    func showWeChat(_ message: String, _ detail: String) { wechatMessage = message; wechatDetail = detail }
+
+    private func runWeChat(_ work: @escaping @Sendable () -> ((String, String), [WeChatEligible]),
+                           then: @escaping (Store, [WeChatEligible]) -> Void) {
+        guard !wechatBusy else { return }
         wechatBusy = true
         Task {
-            wechatMessage = await Task.detached(priority: .userInitiated, operation: work).value
+            let ((message, detail), moved) = await Task.detached(priority: .userInitiated, operation: work).value
+            showWeChat(message, detail)
             wechatBusy = false
-            rescan()
-            loadSide()
+            then(self, moved)
+            settle([WeChat.dataRoot])
         }
     }
 
-    func quitWeChat() {
-        guard !isDemo else { wechatRunning = false; return }
-        NSRunningApplication.runningApplications(withBundleIdentifier: WeChat.bundleID).forEach { $0.terminate() }
+    /// 微信开着时先问一声；允许后退出微信，再接着做刚才的事
+    func afterWeChatQuits(_ action: @escaping () -> Void) {
+        guard quitStep != .quitting else { return }
+        guard isDemo ? demoWeChatRunning : WeChat.isWeChatRunning() else { action(); return }
+        afterQuit = action
+        quitStep = .asking
+    }
+
+    func cancelQuit() { quitStep = nil; afterQuit = nil }
+
+    func allowQuit() {
+        guard quitStep == .asking, let action = afterQuit else { return }
+        if isDemo { demoWeChatRunning = false; cancelQuit(); action(); return }
+        quitStep = .quitting
+        WeChat.requestQuit()
         Task {
-            for _ in 0..<20 where wechatRunning {
-                try? await Task.sleep(for: .milliseconds(250))
-                wechatRunning = WeChat.isWeChatRunning()
+            for _ in 0..<60 where WeChat.isWeChatRunning() { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !WeChat.isWeChatRunning() else { quitStep = .failed; afterQuit = nil; return }
+            try? await Task.sleep(for: .milliseconds(500))   // 等它把最后的数据写完
+            cancelQuit()
+            action()
+        }
+    }
+
+    // MARK: 文件
+
+    func browse(_ source: FileSource, title: String) {
+        browser = FileBrowser(source, title: title)
+    }
+
+    /// 点了清理，文件还在路上：先从所有列表里去掉
+    func filesWillMove(_ paths: Set<String>) { inFlight = paths; dropFromLists(paths) }
+
+    /// 移完了：数字立刻做减法，再在后台重量动过的目录
+    func filesMoved(_ files: [FileEntry], failed: Bool) {
+        inFlight = []
+        if failed { fileEpoch += 1 }
+        guard !files.isEmpty else { return }
+        var wechat: [(WeChatCategory, Int64, Int64)] = [], trashed: Int64 = 0
+        for f in files {
+            if case .wechat(_, let category) = f.origin { wechat.append((category, f.bytes, f.modified)) } else { trashed += f.bytes }
+        }
+        subtract(wechat: wechat)
+        if !isDemo { grow("trash", by: trashed) }
+        settle(files.map(\.path) + (trashed > 0 ? [Paths.expand("~/.Trash")] : []))
+    }
+
+    private func dropFromLists(_ paths: Set<String>) {
+        documents.drop(paths)
+        browser?.drop(paths)
+    }
+
+    private func subtract(wechat files: [(WeChatCategory, Int64, Int64)]) {
+        guard !files.isEmpty, let plan = wechat else { return }
+        wechat = plan.removing(files.map { (category: $0.0, bytes: $0.1, modified: $0.2) })
+        grow("wechat-data", by: -files.reduce(0) { $0 + $1.1 })
+    }
+
+    private func grow(_ target: String, by bytes: Int64) {
+        guard bytes != 0, let i = items.firstIndex(where: { $0.target.id == target }) else { return }
+        let old = items[i]
+        items[i] = ScanItem(target: old.target, path: old.path, bytes: max(0, old.bytes + bytes), inUse: old.inUse,
+                            treadmill: old.treadmill, blocked: old.blocked)
+        regroup()
+    }
+
+    func open(_ path: String) {
+        guard !isDemo else { return }
+        // 微信的图片是加密的 .dat，没有应用能打开，改为在访达中显示
+        let url = URL(fileURLWithPath: path)
+        if NSWorkspace.shared.urlForApplication(toOpen: url) == nil || url.pathExtension == "dat" { reveal(path) }
+        else { NSWorkspace.shared.open(url) }
+    }
+
+    // MARK: 模型
+
+    var usesModel: Bool { modelReady && sharesNames == true && !isDemo }
+
+    func setSharesNames(_ on: Bool) {
+        sharesNames = on
+        guard !isDemo else { return }
+        UserDefaults.standard.set(on, forKey: "sweepShareNames")
+        if on { updateGroupNotes() }
+        else {
+            groupNotes = [:]
+            UserDefaults.standard.removeObject(forKey: "sweepGroupNotes")
+        }
+    }
+
+    /// 保存设置里填的内容，不联网
+    /// 离开设置页或换模型时存一下，不联网
+    func saveModel(_ new: AIConfig) {
+        let new = new.cleaned
+        guard new != config else { return }
+        use(new)
+        guard !isDemo else { return }
+        Task.detached { new.save() }
+    }
+
+    private func use(_ new: AIConfig) {
+        if new.baseURL != config.baseURL || new.apiKey != config.apiKey { models = []; modelStatus = "" }
+        config = new
+    }
+
+    /// 「保存」：写进配置文件，再拉取模型列表，顺便验证地址和密钥
+    func saveAndFetchModels(_ new: AIConfig) {
+        let new = new.cleaned
+        use(new)
+        guard !isDemo else { modelStatus = "已保存，\(models.count) 个模型"; return }
+        guard new.save() else { modelStatus = "未能保存，配置文件无法写入"; return }
+        fetchModels(saved: true)
+    }
+
+    func fetchModels(saved: Bool = false) {
+        guard !isDemo else { return }
+        let config = config, prefix = saved ? "已保存，" : ""
+        fetching?.cancel()   // 换了密钥再点一次，以最后一次为准
+        connecting = true
+        modelStatus = prefix + "正在获取模型…"
+        fetching = Task {
+            let answer = await AIModels.fetch(config)
+            guard !Task.isCancelled else { return }
+            connecting = false
+            guard config.baseURL == self.config.baseURL, config.apiKey == self.config.apiKey else { modelStatus = ""; return }
+            switch answer {
+            case .models(let list):
+                models = list
+                modelStatus = prefix + (list.contains(self.config.model) || list.isEmpty ? "\(list.count) 个模型可用" : "请选择模型")
+                updateGroupNotes()
+            case .failed(let reason):
+                models = []
+                modelStatus = prefix + "但" + reason
+                if !saved { modelStatus = reason }
             }
         }
     }
 
-    // MARK: AI
-
-    func askAI() {
-        guard !aiRunning else { return }
-        if isDemo { aiText = Demo.aiAnswer; return }
-        aiRunning = true
-        aiText = ""
+    /// 清理页各行的说明。项目没变、一天之内问过，就不再问。
+    private func updateGroupNotes() {
+        guard usesModel else { return }
+        let names = groups.filter { $0.tier.selectable }.map(\.title).sorted()
+        let defaults = UserDefaults.standard
+        let asked = Date(timeIntervalSince1970: defaults.double(forKey: "sweepGroupNotesDate"))
+        guard !names.isEmpty,
+              Date().timeIntervalSince(asked) > 86400 || names != defaults.stringArray(forKey: "sweepGroupNotesFor") ?? [] else { return }
+        defaults.set(names, forKey: "sweepGroupNotesFor")
+        defaults.set(Date().timeIntervalSince1970, forKey: "sweepGroupNotesDate")
         Task {
-            let answer = await AIAgent.run(
-                prompt: "帮我看看现在能清什么，按能省的空间排序，给出建议和风险。",
-                items: items, wechat: wechat ?? .notInstalled)
-            aiText = answer ?? "没有拿到回答。检查一下网络，或 \(AI.configPath) 里的地址和密钥。"
-            aiRunning = false
+            let notes = await GroupNotes.fetch(groups)
+            guard !notes.isEmpty, usesModel else { return }
+            groupNotes.merge(notes) { _, new in new }
+            defaults.set(groupNotes, forKey: "sweepGroupNotes")
         }
-    }
-
-    func loadModels() {
-        guard !isDemo, aiConfigured else { return }
-        Task {
-            var list = await AIModels.list()
-            if selectedModel.isEmpty { selectedModel = list.first ?? "" }
-            if !selectedModel.isEmpty && !list.contains(selectedModel) { list.insert(selectedModel, at: 0) }
-            models = list
-        }
-    }
-
-    func setModel(_ model: String) {
-        selectedModel = model
-        guard !isDemo else { return }
-        Task.detached { AIConfig.saveModel(model) }
     }
 
     // MARK: 设置
@@ -342,6 +556,13 @@ final class Store {
         timer = t
     }
 
+    /// 只记下来，不马上删；下次打开面板或扫描时才按新的时间清
+    func setQuarantineDays(_ days: Int) {
+        quarantineDays = days
+        guard !isDemo else { return }
+        UserDefaults.standard.set(days, forKey: "sweepQuarantineDays")
+    }
+
     func setLaunchAtLogin(_ on: Bool) {
         launchAtLogin = on
         guard !isDemo else { return }
@@ -369,12 +590,17 @@ final class Store {
 
     func loadDemo(quarantine: [QuarantineBatch], models: [String]) {
         wechatAccess = .ready
-        aiConfigured = true
         self.quarantine = quarantine
         self.models = models
-        selectedModel = models.first ?? ""
+        config = AIConfig(model: models.first ?? "", apiKey: "demo")
+        modelStatus = "\(models.count) 个模型可用"
+        sharesNames = true
         launchAtLogin = true
     }
     func demoProgress(_ done: Int, _ total: Int) { progress(done, total) }
     func demoFreed(_ bytes: Int64) { freeBytes += bytes }
+    func demoWeChat(plan: WeChatPlan, quarantine: [QuarantineBatch]) {
+        wechat = plan
+        self.quarantine = quarantine
+    }
 }

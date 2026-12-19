@@ -10,12 +10,12 @@ public enum SafetyError: Error, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .notInAllowlist: return "不在 allowlist 内"
-        case .protectedPrefix(let p): return "命中保护目录 \(p)"
+        case .notInAllowlist: return "不在允许清理的位置"
+        case .protectedPrefix(let p): return "位于受保护的文件夹 \(p)"
         case .symlinkEscape(let p): return "路径包含符号链接 \(p)"
-        case .outsideHome: return "不在家目录内"
-        case .isHomeItself: return "不能删家目录本身"
-        case .whitelisted(let p): return "在白名单内 \(p)"
+        case .outsideHome: return "不在个人文件夹内"
+        case .isHomeItself: return "不能删除个人文件夹"
+        case .whitelisted(let p): return "已加入白名单 \(p)"
         }
     }
 }
@@ -56,14 +56,27 @@ public enum Safety {
         let wl = whitelist()
         if wl.contains(expanded) { return .whitelisted(expanded) }
 
-        // 不跟随符号链接：逐段检查
-        var cur = home
-        for comp in expanded.dropFirst(home.count + 1).split(separator: "/") {
+        return symlink(in: expanded)
+    }
+
+    /// 用户在列表里逐个勾选的文件，只会移到废纸篓。
+    /// 放行的只有「文件」页列出的那几个文件夹，而且必须是里面的文件，不能是文件夹本身。
+    static func validate(userFile e: FileEntry) -> SafetyError? {
+        guard FileLister.folders.contains(where: { e.path.hasPrefix($0.path + "/") }),
+              !e.path.split(separator: "/").contains("..") else { return .notInAllowlist }
+        if let kept = whitelist().map(Paths.expand).first(where: { e.path == $0 || e.path.hasPrefix($0 + "/") }) {
+            return .whitelisted(kept)
+        }
+        return symlink(in: e.path)
+    }
+
+    /// 不跟随符号链接：逐段检查
+    private static func symlink(in path: String) -> SafetyError? {
+        var cur = Paths.home
+        for comp in path.dropFirst(cur.count + 1).split(separator: "/") {
             cur += "/" + comp
-            if let v = try? URL(fileURLWithPath: cur).resourceValues(forKeys: [.isSymbolicLinkKey]),
-               v.isSymbolicLink == true {
-                return .symlinkEscape(cur)
-            }
+            var st = stat()
+            if lstat(cur, &st) == 0, st.st_mode & S_IFMT == S_IFLNK { return .symlinkEscape(cur) }
         }
         return nil
     }

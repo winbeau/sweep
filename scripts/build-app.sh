@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 编译通用二进制，打成 dist/Sweep.app（菜单栏应用，无 Dock 图标）和 dist/sweep，ad-hoc 签名。
-#   VERSION=0.2.0 ./scripts/build-app.sh
+#   VERSION=0.3.0 ./scripts/build-app.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

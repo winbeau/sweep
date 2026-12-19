@@ -31,13 +31,61 @@ final class WeChatTests: XCTestCase {
         XCTAssertEqual(WeChat.classify("config/x"), "misc")
     }
 
-    func testGroups() {
-        XCTAssertEqual(WeChat.groupOf("thumb_m"), "thumb")
-        XCTAssertEqual(WeChat.groupOf("img_orig"), "img_orig")
-        XCTAssertNil(WeChat.groupOf("rec_file"))   // rec_file 永不可清
-        XCTAssertNil(WeChat.groupOf("file"))
-        XCTAssertNil(WeChat.groupOf("db_message"))
-        XCTAssertEqual(WeChat.suggestedGroups, ["thumb", "img_hd", "cache", "temp"])
+    func testCategories() {
+        XCTAssertEqual(WeChatCategory.of("thumb_m"), .thumb)
+        XCTAssertEqual(WeChatCategory.of("img_orig"), .image)
+        // 数据库、配置和认不出来的不可选
+        for kind in ["db_message", "db_contact", "db_favorite", "db_other", "misc", "attach_other", "rec_other", "business_other"] {
+            XCTAssertNil(WeChatCategory.of(kind), kind)
+        }
+        XCTAssertEqual(WeChatChoice().categories, [.cache, .thumb, .hd])
+    }
+
+    /// 界面上的数字要和真正移走的一致，不管怎么勾
+    func testChoiceSizesMatchWhatMoves() throws {
+        let root = NSTemporaryDirectory() + "wx-" + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let now = Date()
+        func put(_ rel: String, _ size: Int, days: Double) throws {
+            let path = root + "/" + rel
+            try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
+                                                    withIntermediateDirectories: true)
+            try Data(count: size).write(to: URL(fileURLWithPath: path))
+            try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-days * 86400)], ofItemAtPath: path)
+        }
+        let img = "msg/attach/c/2024-01/Img/"
+        try put(img + "old.dat", 1000, days: 400); try put(img + "old_t.dat", 1, days: 400); try put(img + "old_h.dat", 3000, days: 400)
+        try put(img + "mid.dat", 500, days: 100); try put(img + "mid_t.dat", 2, days: 100)
+        try put(img + "new.dat", 70, days: 0.2); try put(img + "new_t.dat", 4, days: 3)
+        try put(img + "lone_t.dat", 8, days: 400)            // 没有原图，不动
+        try put(img + "only_h.dat", 9000, days: 400)         // 只剩高清图，不动
+        try put("msg/video/2024-01/v.mp4", 20000, days: 200); try put("msg/video/2024-01/v_thumb.jpg", 16, days: 200)
+        try put("msg/file/2024-01/a.pdf", 600, days: 40); try put("msg/file/2024-01/b.pdf", 60, days: 0.5)
+        try put("business/sns/x", 32, days: 50); try put("cache/x", 64, days: 2)
+        try put("db_storage/message/message_0.db", 99999, days: 400); try put("config/x", 5, days: 400)
+
+        let plan = WeChat.scan(root: root, choice: nil, now: now).plan
+        let all = Set(WeChatCategory.allCases)
+        let choices = WeChatAge.allCases.flatMap { age in
+            [WeChatChoice(age: age), WeChatChoice(categories: [.image], age: age), WeChatChoice(categories: [.image, .thumb], age: age),
+             WeChatChoice(categories: [.video, .thumb], age: age), WeChatChoice(categories: all, age: age), WeChatChoice(categories: [], age: age)]
+        }
+        for choice in choices {
+            let moved = WeChat.scan(root: root, choice: choice, now: now).eligible
+            XCTAssertEqual(moved.reduce(0) { $0 + $1.bytes }, plan.sizes.total(choice), "\(choice)")
+            XCTAssertFalse(moved.contains { $0.rel.hasPrefix("db_storage") || $0.rel.hasPrefix("config") })
+        }
+        XCTAssertEqual(plan.sizes.total(WeChatChoice()), plan.suggestedBytes)
+        XCTAssertEqual(plan.suggestedBytes, 64 + 3000 + 1 + 2 + 4 + 16)
+
+        func names(_ c: Set<WeChatCategory>, _ age: WeChatAge) -> Set<String> {
+            Set(WeChat.scan(root: root, choice: WeChatChoice(categories: c, age: age), now: now).eligible.map { ($0.rel as NSString).lastPathComponent })
+        }
+        XCTAssertEqual(names([.image], .any), ["old.dat", "mid.dat"])
+        XCTAssertEqual(names([.image], .year), ["old.dat"])
+        // 移走原图时留下它的缩略图当预览
+        XCTAssertEqual(names([.image, .thumb], .year), ["old.dat", "mid_t.dat", "new_t.dat", "v_thumb.jpg"])
+        XCTAssertEqual(names([.file], .any), ["a.pdf"])
     }
 
     func testDateValidation() {
@@ -52,5 +100,12 @@ final class WeChatTests: XCTestCase {
         XCTAssertEqual(t.first?.0, "a/b/x.dat")
         XCTAssertEqual(t.last?.0, "a/b/x_h.dat")
         XCTAssertEqual(WeChat.replacements(rel: "a/b/v_thumb.jpg", kind: "video_thumb").first?.0, "a/b/v.mp4")
+    }
+
+    func testQuarantineExpiry() {
+        let now = Date(timeIntervalSince1970: 10_000_000)
+        let batches = [30 * 86400, 30 * 86400 - 1, 0].map { QuarantineBatch(id: String(10_000_000 - $0), bytes: 1) }
+        XCTAssertEqual(WeChat.expired(batches, days: 30, now: now), [batches[0]])
+        XCTAssertEqual(WeChat.expired(batches, days: 0, now: now), [], "从不")
     }
 }

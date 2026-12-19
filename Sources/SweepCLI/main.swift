@@ -54,7 +54,7 @@ func run() {
             print("  将要清理 \(items.count) 项，共 \(Fmt.bytes(total))")
             for i in items { print("    - \(i.target.fullTitle)  \(Fmt.bytes(i.bytes))") }
             if !flag("--yes") {
-                print("\n  （dry-run，加 --yes 才真删）")
+                print("\n  （预览，加 --yes 执行删除）")
                 sem.signal(); return
             }
             let r = Cleaner.clean(items: items, dryRun: false, toTrash: flag("--trash"))
@@ -82,15 +82,31 @@ func run() {
         let r = WeChat.restore(batch: val("--restore")!)
         print(r.ok ? "  已还原 \(r.count) 个文件" : "  找不到这个批次")
     case "wechat":
-        let p = WeChat.scan(collectFiles: false).plan
-        header("微信专清")
+        let p = WeChat.scan().plan
+        header("微信")
         guard p.installed else { print("  找不到微信数据目录"); break }
-        print("  总占用  \(Fmt.bytes(p.totalBytes))")
-        print("  低风险  \(Fmt.bytes(p.suggestedBytes))  (\(p.suggestedFiles) 个, \(p.groups.joined(separator: "/")))")
-        print("  需窗口  \(Fmt.bytes(p.windowBytes))")
-        print("  永不清  \(Fmt.bytes(p.neverBytes))")
+        print("  总占用    \(Fmt.bytes(p.totalBytes))")
+        print("  缓存      \(Fmt.bytes(p.suggestedBytes))（\(p.suggestedFiles) 个文件）")
+        print("  聊天内容  \(Fmt.bytes(p.windowBytes))")
+        print("  不可清理  \(Fmt.bytes(p.neverBytes))")
         for k in p.kinds { print("    \(k.title) (\(k.name)): \(Fmt.bytes(k.bytes))") }
         for b in WeChat.quarantined() { print("  隔离区批次 \(b.id)  \(Fmt.bytes(b.bytes))") }
+    case "files":
+        let start = Date()
+        let report = FileLister.load(.documents)
+        let advice = FileAdvisor.local(report)
+        let sizes = Dictionary(report.entries.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let waste = report.duplicates.reduce(Int64(0)) { $0 + (sizes[$1[0]]?.bytes ?? 0) * Int64($1.count - 1) }
+        header("办公文件")
+        print("  \(report.entries.count) 个，共 \(Fmt.bytes(report.entries.reduce(0) { $0 + $1.bytes }))，用时 \(String(format: "%.1f", Date().timeIntervalSince(start))) 秒")
+        print("  重复 \(report.duplicates.reduce(0) { $0 + $1.count - 1 }) 个，多占 \(Fmt.bytes(waste))")
+        if !report.denied.isEmpty { print("  没有权限读取：\(report.denied.joined(separator: "、"))") }
+        if flag("--duplicates") {
+            for group in report.duplicates {
+                print("\n  \(Fmt.bytes(sizes[group[0]]?.bytes ?? 0))")
+                for path in group { print("    \(advice[path]?.label ?? "")  \((path as NSString).abbreviatingWithTildeInPath)") }
+            }
+        }
     case "loginitem":
         let sub = args.count > 1 ? args[1] : "status"
         switch sub {
@@ -116,7 +132,7 @@ func run() {
             let sem = DispatchSemaphore(value: 0)
             Task {
                 let items = await Scanner.scan()
-                let w = WeChat.scan(collectFiles: false).plan
+                let w = WeChat.scan().plan
                 let sid = SweepIndex.record(items: items, wechat: w,
                                             free: Sizing.freeBytes(), total: Sizing.totalBytes(),
                                             minInterval: 0)
@@ -138,8 +154,8 @@ func run() {
         let wl = Safety.whitelist()
         if wl.isEmpty { print("  白名单为空（编辑 \(Paths.whitelistFile)）") }
         else { wl.sorted().forEach { print("  " + $0) } }
-    case "ai":
-        header("AI 建议")
+    case "advise", "ai":
+        header("建议")
         if flag("--models") {
             let sem = DispatchSemaphore(value: 0)
             Task {
@@ -155,13 +171,13 @@ func run() {
             let sem = DispatchSemaphore(value: 0)
             Task {
                 let items = await Scanner.scan()
-                let w = WeChat.scan(collectFiles: false).plan
+                let w = WeChat.scan().plan
                 if let t = await AIAgent.run(
-                    prompt: "帮我看看现在能清什么，按能省的空间排序，给出建议和风险。",
+                    prompt: "现在可以清理哪些项目？",
                     items: items, wechat: w) {
                     print(t)
                 } else {
-                    print("  AI 未配置或调用失败")
+                    print("  模型未配置或调用失败")
                     print("  配置：\(AI.configPath)")
                     print("  {\"base_url\":\"https://api.deepseek.com\",\"model\":\"deepseek-chat\",\"api_key\":\"...\"}")
                 }
@@ -178,7 +194,7 @@ func run() {
             print("  或设环境变量 SWEEP_AI_KEY / SWEEP_AI_BASE / SWEEP_AI_MODEL")
         }
     default:
-        print("用法: sweep scan|clean|history|insights|wechat|ai|index|loginitem|whitelist")
+        print("用法: sweep scan|clean|files|history|insights|wechat|advise|index|loginitem|whitelist")
     }
 }
 run()

@@ -19,7 +19,7 @@ final class SafetyTests: XCTestCase {
         let t = CleanupTarget(id: "docs", title: "docs", tier: .reclaimable, category: "dev",
                               template: "~/Documents", note: "")
         let err = Safety.validate(path: "~/Documents", target: t)
-        XCTAssertEqual(err?.description.contains("保护目录"), true)
+        XCTAssertEqual(err?.description.contains("受保护的文件夹"), true)
     }
 
     func testHomeItselfRejected() {

@@ -5,26 +5,27 @@ const $ = s => document.querySelector(s);
 
 // ---------------------------------------------------------------- 页面文案
 const EN = {
-  'nav.install': 'Install', title: 'Know what to clear at a glance',
-  lede: "A disk cleaner that lives in your Mac's menu bar. What's safe to clear is already ticked, and it tells you what will just grow back.",
-  download: 'Download for macOS', try: "The panel is live, so click around. Its data is made up, and the app's interface is in Chinese for now.",
-  'groups.title': 'Grouped by how to treat it, not by technology',
-  g1: 'Safe to clear', 'g1.d': 'Caches from package managers, compilers and browsers. They rebuild themselves, so they come ticked.',
-  g2: 'Gone for good', 'g2.d': "The Trash, downloaded installers, virtual machines. You can't get the contents back, so you pick one by one.",
-  g3: 'Grows back', 'g3.d': 'Caches you have cleared three or more times. Sweep tells you roughly how many days they take to return.',
-  g4: 'Up to you', 'g4.d': 'WeChat files, papers, apps. This is your data, so Sweep only shows the size and opens it in Finder.',
-  'speed.title': 'About a million files, scanned in seconds',
-  b1: 'Before, running du', b2: 'Now, full scan', b3: 'Now, nothing changed',
-  'speed.note': 'Measured on an Apple silicon Mac with 6 performance cores. Repeated full scans took 3.3 to 4.7 seconds. Idle, it uses no CPU and about 16 MB of memory.',
-  'safe.title': "What it won't do",
-  s1: 'Delete anywhere that isn’t registered. Documents, Desktop, Mail and Keychains are refused, subfolders included.',
-  s2: 'Follow symlinks, so it never reaches into your NAS.',
-  s3: 'Delete on a schedule. The only daily job is a scan.',
-  s4: 'Decrypt WeChat databases. What it clears goes to quarantine first, and you can put it back.',
-  s5: 'Give the AI a way to delete, or send it project names, file names or paths.',
+  'nav.install': 'Install', title: 'Clean up your Mac from the menu bar',
+  lede: 'See how much space caches, installers and WeChat files take up, tick what to remove, and clean. Caches are ticked by default. Your own files are not.',
+  download: 'Download for macOS', try: 'The panel works. Its data is made up, and the app is in Chinese for now.',
+  'groups.title': 'What it lists',
+  g1: 'Caches', 'g1.d': 'uv, npm, Homebrew, Xcode, Rust, Chrome and more. Rebuilt when needed, ticked by default.',
+  g2: 'Not recoverable', 'g2.d': 'Trash, downloaded installers, Android emulators. Unticked; installers are listed one by one.',
+  g3: 'Caches that keep growing', 'g3.d': 'Cleaned three or more times already. Shows how many days they take to reach full size again.',
+  g4: 'WeChat files', 'g4.d': 'Pick by type and age, or open a type and pick single files. Cleaned files can be restored. Chat history is never touched.',
+  g5: 'Documents and duplicates', 'g5.d': 'Finds identical PDF, Word, PowerPoint and Excel files across Documents, Desktop, Downloads and WeChat, and suggests which copy to keep.',
+  'speed.title': 'Scan time',
+  b1: 'v0.1, using du', b2: 'Full scan', b3: 'No changes since last scan',
+  'speed.note': 'About 1 million files on an Apple silicon Mac with 6 performance cores. Repeated full scans took 3.3 to 4.7 seconds. 0% CPU and about 16 MB of memory when idle.',
+  'safe.title': 'Safety',
+  s1: 'Caches are only deleted from registered locations. Files in Documents and Desktop move to the Trash only when you tick them.',
+  s2: 'Doesn’t follow symlinks or touch other volumes.',
+  s3: 'The daily job only scans. Nothing is deleted automatically.',
+  s4: 'Doesn’t decrypt WeChat databases. WeChat files are moved to quarantine first.',
+  s5: 'Suggestions work offline. If you connect a model and agree, it gets file names, sizes and dates, never contents or paths.',
   'install.title': 'Install', i1: 'Download the DMG', 'i1.d': ', open it, and drag Sweep into Applications.',
   i2: 'The app isn’t notarized by Apple. Before the first launch, run this once:',
-  i3: 'To see WeChat and the Trash, turn Sweep on under Full Disk Access.',
+  i3: 'To include WeChat and the Trash, allow Sweep under Full Disk Access.',
   copy: 'Copy', f1: 'Releases', f2: 'Issues',
 };
 const nodes = [...document.querySelectorAll('[data-i18n]')];
@@ -52,163 +53,189 @@ setInterval(tick, 15000);
 
 // ---------------------------------------------------------------- 演示数据（GB）
 const TOTAL = 494.4;
+const AGES = ['全部时间', '1 个月前', '3 个月前', '半年前', '1 年前'];
+// [标识, 名称, 说明, 各年龄段大小（从近到远）]；缓存不分年龄段
+const WECHAT_DATA = () => [
+  ['缓存', [['cache', '缓存和临时文件', '', [.4]], ['thumb', '缩略图', '仅限原图还在的', [.8]], ['hd', '高清图副本', '保留普通清晰度的图片', [1.5]], ['web', '小程序和网页', '', [1.8]]]],
+  ['聊天内容', [['image', '图片', '', [.5, .9, 1.1, 1.5, 1.8]], ['video', '视频', '', [.8, 1.4, 1.9, 2.2, 3.1]], ['file', '文件', '', [1.2, 2.3, 3.4, 4.6, 7.1]],
+    ['forward', '转发记录中的附件', '', [.1, .2, .2, .3, .4]], ['moments', '朋友圈', '', [.2, .2, .2, .1, .1]]]],
+];
+let WECHAT = WECHAT_DATA();
+let kinds = WECHAT.flatMap(([, list]) => list);
+// [名称, 大小 MB, 位置, 建议, 理由, 重复组]；建议：del 删除、may 可以删除、keep 保留
+const FILES = () => {
+  const list = rows => ({ on: new Set(), filter: 'all', message: null, rows: rows.map(([name, mb, place, v, why, dup], id) => ({ id, name, mb, place, v, why, dup })) });
+  const wx = list([['设计软件安装包.dmg', 1240, '微信 2025-11', 'del', '安装包，可重新下载'], ['活动照片合集.zip', 820, '微信 2025-08', 'may', '压缩包，确认已解压'],
+    ['课程录屏讲义.pdf', 212, '微信 2024-10', 'may', '2 年前的文件'], ['产品发布会.pptx', 148, '微信 2026-05', 'keep', '共 2 份，保留这份', 1], ['产品发布会(1).pptx', 148, '微信 2026-05', 'del', '重复，保留微信中的', 1],
+    ['季度预算表.xlsx', 18, '微信 2026-10', 'keep', '近 3 个月的文件'], ['展会报价单 v1.docx', 9, '微信 2026-02', 'may', '旧版本，较新的是 展会报价单 v2.docx'], ['房屋租赁合同.pdf', 3, '微信 2025-06', 'keep', '可能需要留存']]);
+  const docs = list([['产品发布会.pptx', 148, '文稿/发布会', 'keep', '共 3 份，保留这份', 1], ['产品发布会.pptx', 148, '微信 2026-05', 'del', '重复，保留文稿中的', 1], ['产品发布会(1).pptx', 148, '微信 2026-05', 'del', '重复，保留文稿中的', 1],
+    ['扩散模型综述.pdf', 38, 'Papers', 'keep', '共 3 份，保留这份', 2], ['扩散模型综述.pdf', 38, '下载', 'del', '重复，保留 Papers 中的', 2], ['扩散模型综述 (1).pdf', 38, '下载', 'del', '重复，保留 Papers 中的', 2],
+    ['年度总结.docx', 13, '文稿', 'may', '1 年前的文件'], ['年度总结 初稿.docx', 12, '桌面', 'may', '旧版本，较新的是 年度总结.docx'], ['发票 2026-03.pdf', 1, '下载', 'keep', '可能需要留存']]);
+  docs.filter = 'dup';
+  return { wx, docs };
+};
+const FILTERS = { all: '全部文件', del: '建议删除', dup: '重复文件' };
+const VERDICT = { del: '建议删除', may: '可以删除', keep: '建议保留' };
 const START = () => ({
-  free: 71.4, page: 'clean', settings: false, action: 'idle', progress: 0, freed: 0, login: true,
-  open: new Set(), kinds: false, purge: false, quarantine: 1.9, wxMoved: false, wxMessage: '', ai: false,
+  free: 71.4, page: 'clean', settings: false, action: 'idle', progress: 0, freed: 0, login: true, open: new Set(), browse: null, lists: FILES(), model: 'deepseek-chat', share: true,
+  wxRunning: true, quit: null, days: 30, saved: '2 个模型可用',
+  wx: { on: new Set(['cache', 'thumb', 'hd']), gone: new Set(), age: 0, message: null, purging: false, quarantine: [{ gb: 1.9, kinds: [] }] },
   groups: [
-    ['easy', 'Rust 编译产物', '调试编译产物，下次编译重建', [['atlas-engine', 12.6], ['pixel-forge', 5.2], ['tiny-shell', 1.1]]],
-    ['easy', 'Xcode 编译产物', '下次打开项目时重建索引', 8.7], ['easy', 'uv 缓存', 'Python 包，用到时重新下载', 6.4],
-    ['easy', 'Homebrew 缓存', '旧版本和下载过的安装包', 3.1], ['easy', 'npm 缓存', '装依赖时重新下载', 2.8],
-    ['easy', 'Chrome 缓存', '网页缓存，不含登录态', 1.6], ['easy', 'pip 缓存', '装依赖时重新下载', .4],
-    ['once', '安卓模拟器', '模拟器和里面装过的东西', 9.3],
-    ['once', '下载的安装包', '装完通常就没用了', [['design-assets.zip', 1.7], ['Figma-126.dmg', .9], ['node-v24.pkg', .3]]],
-    ['once', '废纸篓', '清空后找不回来', 2.2],
-    ['back', 'Gradle 缓存', '清过 4 次，大约 6 天就长回来', 5.6], ['back', 'Go 编译缓存', '清过 3 次，大约 4 天就长回来', 4.9],
-    ['mine', '已安装的应用', '不用的应用可以自己卸载', 61.8], ['mine', '微信聊天文件', '聊天里的图片、视频和文件', 43.1],
-    ['mine', 'Papers 文件夹', '论文与权重', 32.4],
-    ['mine', 'Claude 虚拟机镜像', 'Cowork 虚拟机，下次用会重新下载。在受保护的位置，只能自己删', 11.2],
+    ['easy', 'Rust 编译产物', '', [['atlas-engine', 12.6], ['pixel-forge', 5.2], ['tiny-shell', 1.1]]],
+    ['easy', 'Xcode 编译产物', '', 8.7], ['easy', 'uv 缓存', '', 6.4], ['easy', 'Homebrew 缓存', '', 3.1], ['easy', 'npm 缓存', '', 2.8],
+    ['easy', 'Chrome 缓存', '不影响登录状态', 1.6], ['easy', 'pip 缓存', '', .4],
+    ['once', 'Android 模拟器', '包含已安装的应用和数据', 9.3],
+    ['once', '下载的安装包', '', [['design-assets.zip', 1.7], ['Figma-126.dmg', .9], ['node-v24.pkg', .3]]], ['once', '废纸篓', '', 2.2],
+    ['back', 'Gradle 缓存', '已清理 4 次，约 6 天恢复原大小', 5.6], ['back', 'Go 编译缓存', '已清理 3 次，约 4 天恢复原大小', 4.9],
+    ['mine', '应用程序', '', 61.8], ['mine', '微信', '', 43.2], ['mine', 'Papers 文件夹', '', 32.4], ['mine', 'Claude 虚拟机镜像', '需要在访达中手动删除', 11.2],
   ].map(([sec, title, note, size]) => {
     const multi = Array.isArray(size);
     return { sec, title, note, multi, items: (multi ? size : [[title, size]]).map(([name, gb]) => ({ name, gb, on: sec === 'easy' })) };
   }),
 });
-const SECTIONS = {
-  easy: ['放心清', '都是缓存，用到时会自动重建'], once: ['删了就没了', '里面的内容找不回来，看一眼再删'],
-  back: ['清了还会长回来', '急着腾空间时再清'], mine: ['自己决定', '是你的数据，Sweep 只显示不删'],
-};
-const KINDS = [['聊天文件', 18.6], ['聊天视频', 9.4], ['聊天图片', 5.8], ['聊天记录', 2.9], ['小程序和网页', 1.8], ['高清图副本', 1.5], ['图片缩略图', .8], ['缓存', .4]];
-// 建议跟着剩下的项目走，清掉的不再提
-const answer = () => {
-  const left = title => sum(S.groups.find(g => g.title === title).items);
-  const rust = left('Rust 编译产物'), xcode = left('Xcode 编译产物');
-  return [
-    rust && [`先清 Rust 编译产物，约 ${fmt(rust)}`, '下次编译会慢一些，代码不受影响。'],
-    xcode && [`${rust ? '再' : '先'}清 Xcode 编译产物，约 ${fmt(xcode)}`, '重新打开项目时会重建索引。'],
-    !rust && !xcode && ['大件缓存已经清掉了', '剩下的挑挑微信和不用的应用，省得最多。'],
-    left('Gradle 缓存') && ['Gradle 缓存先别动', '它清过 4 次，大约 6 天就长回来。'],
-  ].filter(Boolean);
-};
+const SECTIONS = { easy: '缓存', once: '删除后无法恢复', back: '反复增长的缓存', mine: '其他占用' };
 
 let S = START();
 let timer = 0;
 const sum = list => list.reduce((s, x) => s + x.gb, 0);
 const fmt = gb => gb >= 99.95 ? `${Math.round(gb)} GB` : gb >= .9995 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1000)} MB`;
-const all = () => S.groups.flatMap(g => g.items);
-const picked = () => all().filter(i => i.on);
+const picked = () => S.groups.flatMap(g => g.items).filter(i => i.on);
+const left = title => sum(S.groups.find(g => g.title === title).items);
+const wxBytes = ([id, , , sizes]) => S.wx.gone.has(id) ? 0 : sizes.slice(sizes.length > 1 ? S.wx.age : 0).reduce((a, b) => a + b, 0);
+const wxPicked = () => kinds.filter(([id]) => S.wx.on.has(id)).reduce((s, k) => s + wxBytes(k), 0);
+const wxTotal = () => 2.9 + kinds.filter(([id]) => !S.wx.gone.has(id)).reduce((s, [, , , sizes]) => s + sizes.reduce((a, b) => a + b, 0), 0);
 
 // ---------------------------------------------------------------- 视图
 const svg = (d, extra = '') => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
 const ICON = {
   scan: svg('<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v2.7h-2.7"/>'),
   gear: svg('<circle cx="8" cy="8" r="2.1"/><path d="M8 1.8v1.9M8 12.3v1.9M1.8 8h1.9M12.3 8h1.9M3.6 3.6 5 5M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>'),
-  back: svg('<path d="M10 3 5 8l5 5"/>'), chev: svg('<path d="m6 3 5 5-5 5"/>'),
-  on: svg('<circle cx="8" cy="8" r="7" fill="currentColor" stroke="none"/><path d="m5 8.2 2.1 2.1L11 6" stroke="#fff"/>', 'class="mark on"'),
-  some: svg('<circle cx="8" cy="8" r="7" fill="currentColor" stroke="none"/><path d="M5 8h6" stroke="#fff"/>', 'class="mark on"'),
-  off: svg('<circle cx="8" cy="8" r="6.3" stroke-width="1.2"/>', 'class="mark"'),
+  back: svg('<path d="M10 3 5 8l5 5"/>'), chev: svg('<path d="m6 3 5 5-5 5" stroke-width="2"/>'),
+  on: svg('<rect x="1.5" y="1.5" width="13" height="13" rx="3.4" fill="currentColor" stroke="none"/><path d="m5 8.2 2.1 2.1L11 6" stroke="#fff"/>', 'class="mark on"'),
+  some: svg('<rect x="1.5" y="1.5" width="13" height="13" rx="3.4" fill="currentColor" stroke="none"/><path d="M5 8h6" stroke="#fff"/>', 'class="mark on"'),
+  off: svg('<rect x="2" y="2" width="12" height="12" rx="3" stroke-width="1.2"/>', 'class="mark"'),
   folder: svg('<path d="M2 12V4.2c0-.6.4-1 1-1h3l1.3 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1ZM2 7h12" stroke-width="1.1"/>', 'class="mark"'),
+  lock: svg('<rect x="3.5" y="7" width="9" height="6.5" rx="1.6" fill="currentColor" stroke="none"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>', 'class="mark"'),
   done: svg('<circle cx="8" cy="8" r="7" fill="#1e9e43" stroke="none"/><path d="m5 8.2 2.1 2.1L11 6" stroke="#fff"/>', 'class="mark"'),
-  box: svg('<path d="m8 1.8 5.5 3v6.4L8 14.2l-5.5-3V4.8zM2.5 4.8 8 7.8l5.5-3M8 7.8v6.4"/>', 'style="color:#0a7cff"'),
-  loop: svg('<path d="M3 7a5 5 0 0 1 9-2M13 9a5 5 0 0 1-9 2M12.4 2.4V5H9.8M3.6 13.6V11h2.6"/>', 'style="color:#d9730d"'),
 };
+const button = (act, label, cls = '', attrs = '') => `<button type="button" class="${cls}" data-do="${act}" ${attrs}>${label}</button>`;
 
-function header() {
-  const easy = sum(S.groups.filter(g => g.sec === 'easy').flatMap(g => g.items));
-  const ratio = S.free / TOTAL;
-  const line = ratio < .1 ? '快满了，该清了' : ratio < .2 ? (easy >= 1 ? '有点紧，可以清一清' : '有点紧，挑挑大件') : '空间够用';
-  return `<div class="px"><div class="p-top"><h3>${line}</h3>
-    <button type="button" class="icon-btn" data-do="reset" title="重来一遍" aria-label="重新扫描（演示里会恢复初始数据）">${ICON.scan}</button>
-    <button type="button" class="icon-btn" data-do="settings" aria-label="设置">${ICON.gear}</button></div>
-    <div class="bar"><i style="flex-grow:${TOTAL - S.free - easy}"></i>${easy ? `<i class="easy" style="flex-grow:${easy}"></i>` : ''}<i class="rest" style="flex-grow:${S.free}"></i></div>
-    <div class="p-sub"><span>还剩 ${fmt(S.free)}，共 ${fmt(TOTAL)}</span>${easy ? `<i class="dot"></i>能清 ${fmt(easy)}` : ''}</div></div>
-    <div class="tabs" role="tablist">${[['clean', '清理'], ['wechat', '微信'], ['advice', '建议 <small>3</small>']].map(([id, t]) =>
-      `<button type="button" role="tab" aria-selected="${S.page === id}" data-do="page:${id}">${t}</button>`).join('')}</div>`;
+const topBar = () => `<div class="line"><div class="glass tabs" role="tablist">${[['clean', '清理'], ['wechat', '微信'], ['files', '文件']].map(([id, t]) =>
+  button(`page:${id}`, t, '', `role="tab" aria-selected="${S.page === id}"`)).join('')}</div>${
+  button('reset', ICON.scan, 'glass round', 'aria-label="重新扫描（演示中会恢复初始数据）" title="重新扫描"')}${button('settings', ICON.gear, 'glass round', 'aria-label="设置" title="设置"')}</div>`;
+
+const overview = (value, label, legend, parts) => `<div class="over"><b>${value}</b><p><span>${label}</span>${legend ? `<i class="dot"></i>${legend}` : ''}</p>
+  <div class="bar">${parts.map(([gb, cls]) => gb > .001 ? `<i class="${cls}" style="flex-grow:${gb * 1000}"></i>` : '').join('')}</div></div>`;
+const module = (head, body) => `<div class="glass module">${head}<div class="scroll">${body}</div></div>`;
+const action = (title, detail, buttons = '', icon = '') => `<div class="line" aria-live="polite"><div class="glass info">${icon}<span><b>${title}</b><small>${detail}</small></span></div>${buttons}</div>`;
+
+const push = kind => kind === 'file' ? button('browse:wx', ICON.chev, 'chev', 'aria-label="查看文件"') : '';
+const check = (act, state, title, note, gb, extra = '', child = '') => `<div class="row ${child}"><button type="button" class="main" role="checkbox" aria-checked="${state}" data-do="${act}">${
+  state === 'true' ? ICON.on : state === 'mixed' ? ICON.some : ICON.off}<span>${title}${note ? `<small>${note}</small>` : ''}</span></button>${extra}<span class="size" data-do="${act}">${fmt(gb)}</span></div>`;
+const fixed = (icon, title, note, gb) => `<div class="row"><div class="main">${icon}<span>${title}${note ? `<small>${note}</small>` : ''}</span></div><span class="size">${fmt(gb)}</span></div>`;
+
+function groupRow(g, i) {
+  if (g.sec === 'mine') return fixed(ICON.folder, g.title, g.note, sum(g.items));
+  const n = g.items.filter(x => x.on).length, open = S.open.has(g.title);
+  const state = n === 0 ? 'false' : n === g.items.length ? 'true' : 'mixed';
+  const chev = g.multi ? button(`open:${i}`, ICON.chev, 'chev', `aria-expanded="${open}" aria-label="展开 ${g.title}"`) : '';
+  return check(`group:${i}`, state, g.title, g.note, sum(g.items), chev)
+    + (g.multi && open ? g.items.map((x, k) => check(`item:${i}:${k}`, String(x.on), x.name, '', x.gb, '', 'child')).join('') : '');
 }
 
 function cleanPage() {
-  const rows = Object.entries(SECTIONS).map(([id, [title, detail]]) => {
-    const groups = S.groups.map((g, i) => [g, i]).filter(([g]) => g.sec === id && g.items.length);
-    if (!groups.length) return '';
-    return `<div class="sec"><p><b>${title}</b>${detail}</p><div class="card">${groups.map(([g, i]) => row(g, i)).join('')}</div></div>`;
+  const easy = sum(S.groups.filter(g => g.sec === 'easy').flatMap(g => g.items));
+  const body = Object.entries(SECTIONS).map(([id, title]) => {
+    const rows = S.groups.map((g, i) => g.sec === id && g.items.length ? groupRow(g, i) : '').join('');
+    return rows && `<section><h4>${title}</h4>${rows}</section>`;
   }).join('');
-  return `<div class="scroll masked">${rows}</div><div class="action" aria-live="polite">${actionBar()}</div>`;
+  const list = picked();
+  const bars = {
+    confirm: () => action(`删除 ${list.length} 个项目？`, '不会移到废纸篓', button('cancel', '取消', 'glass pill') + button('confirm', '删除', 'glass pill red')),
+    running: () => action(`正在删除 ${S.progress}/${list.length}`, `<span class="progress"><i style="width:${100 * S.progress / list.length}%"></i></span>`),
+    done: () => action(`已删除 ${fmt(S.freed)}`, `可用空间 ${fmt(S.free)}`, button('cancel', '完成', 'glass pill'), ICON.done),
+    idle: () => list.length ? action(fmt(sum(list)), `已选 ${list.length} 项`, button('ask', '清理', 'glass pill go'))
+      : action('未选择项目', '勾选后可清理', button('ask', '清理', 'glass pill', 'disabled')),
+  };
+  return module(overview(fmt(S.free), `可用，共 ${fmt(TOTAL)}`, easy ? `可清理 ${fmt(easy)}` : '', [[TOTAL - S.free - easy, 'used'], [easy, 'easy'], [S.free, '']]), body) + bars[S.action]();
 }
 
-function row(g, i) {
-  const n = g.items.filter(x => x.on).length;
-  const mark = g.sec === 'mine' ? ICON.folder : n === 0 ? ICON.off : n === g.items.length ? ICON.on : ICON.some;
-  const body = `${mark}<span class="txt">${g.title}<small>${g.multi ? `${g.items.length} 个 · ` : ''}${g.note}</small></span><span class="size">${fmt(sum(g.items))}</span>`;
-  const main = g.sec === 'mine' ? `<div class="main">${body}</div>`
-    : `<button type="button" class="main" role="checkbox" aria-checked="${n === 0 ? 'false' : n === g.items.length ? 'true' : 'mixed'}" data-do="group:${i}">${body}</button>`;
-  const open = S.open.has(g.title);
-  const chev = g.multi ? `<button type="button" class="chev" aria-expanded="${open}" aria-label="展开 ${g.title}" data-do="open:${i}">${ICON.chev}</button>` : '';
-  const kids = g.multi && open ? g.items.map((x, k) =>
-    `<div class="row child"><button type="button" class="main" role="checkbox" aria-checked="${x.on}" data-do="item:${i}:${k}">${x.on ? ICON.on : ICON.off}<span class="txt">${x.name}</span><span class="size">${fmt(x.gb)}</span></button></div>`).join('') : '';
-  return `<div class="row">${main}${chev}</div>${kids}`;
-}
-
-function actionBar() {
-  const list = picked(), size = fmt(sum(list));
-  switch (S.action) {
-    case 'confirm': return `<span class="txt"><b>永久删除 ${size}？</b><small>共 ${list.length} 项，不进废纸篓</small></span><button type="button" class="pbtn" data-do="cancel">取消</button><button type="button" class="pbtn red" data-do="confirm">删除</button>`;
-    case 'running': return `<span class="txt" style="padding-right:8px">正在清理，${S.progress} / ${list.length}<div class="progress"><i style="width:${100 * S.progress / list.length}%"></i></div></span>`;
-    case 'done': return `${ICON.done}<span class="txt"><b>已清掉 ${fmt(S.freed)}</b><small>现在还剩 ${fmt(S.free)}</small></span><button type="button" class="pbtn" data-do="cancel">好</button>`;
-    default: return `<span class="txt"><b>${list.length ? size : '还没选'}</b><small>${list.length ? `已选 ${list.length} 项` : '勾上想清的再点清理'}</small></span><button type="button" class="pbtn go" data-do="ask" ${list.length ? '' : 'disabled'}>清理</button>`;
-  }
-}
-
+// 微信开着时点了清理或还原，先问一声
+const quitBar = () => action('需要退出微信', '退出后自动继续', button('noquit', '取消', 'glass pill') + button('quit', '允许', 'glass pill go'));
 function wechatPage() {
-  const can = S.wxMoved ? 0 : 2.7;
-  const legend = (c, t, n, gb) => `<div class="legend"><i class="dot" style="--c:${c}"></i><span class="txt">${t}<small class="fine">${n}</small></span><span class="num">${gb ? fmt(gb) : '0 MB'}</span></div>`;
-  const quarantine = S.quarantine ? `<div class="card pad"><b>隔离区里还有 ${fmt(S.quarantine)}</b><p class="fine" style="margin:8px 0">微信用着没问题就彻底删掉，这时空间才真正腾出来。</p>
-    <div class="foot-row">${S.purge ? `<span class="fine">删了找不回来</span><button type="button" class="pbtn" data-do="purge-no">取消</button><button type="button" class="pbtn red" data-do="purge-yes">彻底删除</button>`
-      : `<span class="fine"></span><button type="button" class="pbtn" data-do="restore">还原</button><button type="button" class="pbtn" data-do="purge">彻底删除…</button>`}</div></div>` : '';
-  return `<div class="scroll"><div class="card pad"><b>微信一共占 ${fmt(38.5 + can)}</b>
-    <div class="split">${can ? `<i style="flex:${can};background:#0a7cff"></i>` : ''}<i style="flex:17;background:#d9730d"></i><i style="flex:21.5;background:#73757f"></i></div>
-    ${legend('#0a7cff', '可以清', '原图还在的缩略图、缓存和临时文件', can)}${legend('#d9730d', '在微信里挑着删', '聊天图片、视频、朋友圈', 17)}${legend('#73757f', '不碰', '聊天记录和收到的文件', 21.5)}
-    <hr><div class="foot-row"><span class="fine">先移到隔离区，<br>不合适可以还原</span><button type="button" class="pbtn go" data-do="move" ${can ? '' : 'disabled'}>移走 ${can ? fmt(can) : '0 MB'}</button></div>
-    ${S.wxMessage ? `<p style="margin:12px 0 0;font-size:12px;font-weight:500" role="status">${S.wxMessage}</p>` : ''}</div>${quarantine}
-    <div class="card pad"><button type="button" class="foot-row" aria-expanded="${S.kinds}" data-do="kinds"><b>都是些什么</b><span class="chev" style="margin:0" aria-hidden="true">${ICON.chev.replace('<svg', `<svg style="transform:rotate(${S.kinds ? 90 : 0}deg)"`)}</span></button>
-    ${S.kinds ? KINDS.map(([k, gb]) => `<div class="kv"><span>${k}</span><span class="num">${fmt(gb)}</span></div>`).join('') : ''}</div></div>`;
+  const w = S.wx, chosen = wxPicked(), total = wxTotal();
+  const quarantine = w.quarantine.length ? `<section><h4>隔离区</h4><div class="row q"><span>${fmt(w.quarantine.reduce((t, q) => t + q.gb, 0))}<small>${w.purging ? '删除后无法还原' : S.days ? `满 ${S.days} 天自动删除` : '不会自动删除'}</small></span>${
+    w.purging ? button('purge', '取消', 'mini') + button('drop', '删除', 'mini red') : button('restore', '还原', 'mini') + button('purge', '删除…', 'mini')}</div></section>` : '';
+  const lists = WECHAT.map(([title, list]) => {
+    const content = title === '聊天内容';
+    const rows = list.filter(([id]) => !w.gone.has(id)).map(k => check(`kind:${k[0]}`, String(w.on.has(k[0])), k[1], k[2], wxBytes(k), push(k[0]))).join('');
+    const age = content ? `<select aria-label="时间范围" data-age>${AGES.map((t, i) => `<option value="${i}" ${w.age === i ? 'selected' : ''}>${t}</option>`).join('')}</select>` : '';
+    const note = content && list.some(([id]) => w.on.has(id)) ? '<p class="hint">清理后无法在聊天中打开，还原后恢复正常。</p>' : '';
+    return rows && `<section><h4>${title}${age}</h4>${rows}${note}</section>`;
+  }).join('');
+  const bar = S.quit ? quitBar() : w.message ? action(...w.message, button('wxdone', '完成', 'glass pill'))
+    : action(chosen ? fmt(chosen) : '未选择项目', chosen ? '移到隔离区，可还原' : '勾选后可清理', button('move', '清理', `glass pill ${chosen ? 'go' : ''}`, chosen ? '' : 'disabled'));
+  return module(overview(fmt(total), '微信占用', chosen ? '已选' : '', [[chosen, 'easy'], [total - chosen, '']]),
+    `${quarantine}${lists}<section>${fixed(ICON.lock, '聊天记录和账号数据', '', 2.9)}</section>`) + bar;
 }
 
-function advicePage() {
-  const ins = [[ICON.box, '微信聊天文件占了 43.1 GB', '这是清掉就真省下来的大头，值得花时间整理'],
-    [ICON.loop, 'Gradle 缓存清过 4 次，大约 6 天就长回来', '累计清过 22.0 GB。急着腾空间时再清，平时不用管'],
-    [ICON.loop, 'Go 编译缓存清过 3 次，大约 4 天就长回来', '累计清过 28.0 GB。急着腾空间时再清，平时不用管']];
-  return `<div class="scroll"><div class="card" style="margin-bottom:14px">${ins.map(([i, t, d]) => `<div class="ins">${i}<span>${t}<small class="fine">${d}</small></span></div>`).join('')}</div>
-    <div class="card pad"><div class="foot-row"><b style="flex:1">让 AI 看看</b><span class="fine">deepseek-chat</span></div>
-    ${S.ai ? `<div class="ai">${answer().map(([t, d]) => `<b>${t}</b>\n${d}`).join('\n\n')}</div>` : '<p class="fine" style="margin:10px 0">它会自己查各项大小和清理记录，排出先清什么。只给建议，不会动文件；项目名和文件名也不会发出去。</p>'}
-    <div class="foot-row"><span class="fine"></span><button type="button" class="pbtn go" data-do="ai">${S.ai ? '再问一次' : '给我建议'}</button></div></div></div>`;
+function filesPage(id) {
+  const f = S.lists[id], rows = f.rows.filter(r => f.filter === 'all' || (f.filter === 'del' ? r.v === 'del' : r.dup));
+  const gb = list => list.reduce((t, r) => t + r.mb, 0) / 1000;
+  const del = f.rows.filter(r => r.v === 'del'), on = f.rows.filter(r => f.on.has(r.id)), dup = f.filter === 'dup';
+  const seen = new Set();
+  const body = rows.map(r => {
+    const copy = dup && seen.has(r.dup); seen.add(r.dup);
+    const tag = `<b class="${r.v}">${dup && r.v === 'keep' ? '保留' : VERDICT[r.v]}</b>`;
+    return check(`file:${id}:${r.id}`, String(f.on.has(r.id)), r.name, `${tag}${dup ? r.place : r.why}`, r.mb / 1000, '', copy ? 'copy' : '');
+  }).join('');
+  const bar = `<div class="filter"><select aria-label="显示哪些文件" data-filter="${id}">${Object.entries(FILTERS).map(([k, t]) => `<option value="${k}" ${f.filter === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`;
+  const where = id === 'wx' ? '隔离区' : '废纸篓';
+  const act = S.quit ? quitBar() : f.message ? action(...f.message, button(`filedone:${id}`, '完成', 'glass pill'))
+    : on.length ? action(fmt(gb(on)), `${on.length} 个文件，移到${where}`, button(`filemove:${id}`, '清理', 'glass pill go'))
+    : del.length && !f.offered ? action(`建议删除 ${del.length} 个文件`, `共 ${fmt(gb(del))}`, button(`pick:${id}`, '选中', 'glass pill'))
+    : action('未选择文件', '勾选后可清理', button('x', '清理', 'glass pill', 'disabled'));
+  return module(overview(fmt(gb(f.rows)), `${f.rows.length} 个文件`, del.length ? `建议删除 ${fmt(gb(del))}` : '', [[gb(del), 'easy'], [gb(f.rows) - gb(del), '']]) + bar,
+    `<section>${body || '<p class="hint">没有文件</p>'}</section>`) + act;
 }
 
-function settingsPage() {
-  return `<div class="px p-top" style="gap:6px"><button type="button" class="icon-btn" data-do="settings" aria-label="返回">${ICON.back}</button><h3 style="font-size:16px">设置</h3></div>
-    <div class="scroll"><div class="card">
-      <div class="row"><span class="txt">每天自动扫描<small>只看不删，顺手记下大小变化</small></span><span class="num">05:00</span></div>
-      <div class="row"><span class="txt">开机时启动<small>待在菜单栏，平时不占 CPU</small></span><button type="button" class="switch" role="switch" aria-checked="${S.login}" aria-label="开机时启动" data-do="login"></button></div>
-    </div></div>`;
-}
+const titleBar = (act, title) => `<div class="line">${button(act, ICON.back, 'glass round', 'aria-label="返回"')}<div class="glass tabs title">${title}</div></div>`;
+const settingsPage = () => titleBar('settings', '设置')
+  + module('', `<div class="set"><span>每天自动扫描<small>只扫描，不删除</small></span><span class="time">05:00</span></div><div class="set"><span>自动清空隔离区<small>${S.days ? `满 ${S.days} 天后永久删除` : '只能在微信页手动删除'}</small></span><select aria-label="自动清空隔离区" data-days>${[[7, '7 天'], [30, '30 天'], [90, '90 天'], [0, '从不']].map(([d, t]) => `<option value="${d}" ${S.days === d ? 'selected' : ''}>${t}</option>`).join('')}</select></div><div class="set"><span>登录时打开</span>${button('login', '', 'switch', `role="switch" aria-checked="${S.login}" aria-label="登录时打开"`)}</div>`)
+  + module('', `<div class="set key"><span>接口地址</span><i>https://api.deepseek.com</i></div><div class="set key"><span>密钥</span><i>••••••••</i></div>
+    <div class="set key"><span>模型</span><input aria-label="模型" data-model list="models" value="${S.model.replace(/[&"<]/g, c => `&#${c.charCodeAt()};`)}" spellcheck="false" autocomplete="off"><datalist id="models"><option>deepseek-chat<option>deepseek-reasoner</datalist></div>
+    <div class="set note"><span><small>${S.saved}</small></span>${button('save', '保存', 'mini')}</div>
+    <div class="set"><span>发送文件名<small>连同大小和日期，发送到 api.deepseek.com</small></span>${button('share', '', 'switch', `role="switch" aria-checked="${S.share}" aria-label="发送文件名"`)}</div>`);
 
 const panel = $('#panel');
 function render() {
-  const before = panel.querySelector('.scroll');
-  const key = S.settings ? 'settings' : S.page;
-  const top = before && panel.dataset.key === key ? before.scrollTop : 0;
+  const key = S.settings ? 'settings' : S.browse ? `browse-${S.browse}` : S.page;
+  const top = panel.dataset.key === key ? panel.querySelector('.scroll')?.scrollTop ?? 0 : 0;
   const focus = document.activeElement?.dataset?.do;
-  panel.innerHTML = S.settings ? settingsPage() : header() + { clean: cleanPage, wechat: wechatPage, advice: advicePage }[S.page]();
+  panel.innerHTML = S.settings ? settingsPage() : S.browse ? titleBar('browse:', '文件') + filesPage(S.browse)
+    : topBar() + { clean: cleanPage, wechat: wechatPage, files: () => filesPage('docs') }[S.page]();
   panel.dataset.key = key;
   panel.querySelector('.scroll').scrollTop = top;
   // 重绘后把键盘焦点放回原来的按钮
-  if (focus) panel.querySelector(`[data-do="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  if (focus) panel.querySelector(`button[data-do="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- 操作
+const busy = () => S.action === 'running';
+const needsQuit = go => { if (S.wxRunning) S.quit = go; return S.wxRunning; };
+function moveToQuarantine(gb) {
+  const file = kinds.find(k => k[0] === 'file');
+  if (!gb || !file) return;
+  let rest = gb;
+  for (let i = file[3].length - 1; i >= 0 && rest > 0; i--) { const cut = Math.min(rest, file[3][i]); file[3][i] -= cut; rest -= cut; }
+  S.wx.quarantine.unshift({ gb, kinds: [[file, [gb]]] });
+}
 const DO = {
-  page: id => { S.page = id; }, settings: () => { S.settings = !S.settings; }, login: () => { S.login = !S.login; },
-  reset: () => { clearInterval(timer); const page = S.page; S = START(); S.page = page; },
+  page: id => { S.page = id; S.quit = null; }, settings: () => { S.settings = !S.settings; }, login: () => { S.login = !S.login; },
+  reset: () => { clearInterval(timer); const page = S.page; WECHAT = WECHAT_DATA(); kinds = WECHAT.flatMap(([, list]) => list); S = START(); S.page = page; },
   open: i => { const t = S.groups[i].title; S.open.has(t) ? S.open.delete(t) : S.open.add(t); },
-  group: i => { if (S.action === 'running') return; const g = S.groups[i], on = !g.items.every(x => x.on); g.items.forEach(x => { x.on = on; }); S.action = 'idle'; },
-  item: (i, k) => { if (S.action === 'running') return; const x = S.groups[i].items[k]; x.on = !x.on; S.action = 'idle'; },
+  group: i => { if (busy()) return; const g = S.groups[i], on = !g.items.every(x => x.on); g.items.forEach(x => { x.on = on; }); S.action = 'idle'; },
+  item: (i, k) => { if (busy()) return; const x = S.groups[i].items[k]; x.on = !x.on; S.action = 'idle'; },
   ask: () => { S.action = 'confirm'; }, cancel: () => { S.action = 'idle'; },
   confirm: () => {
     S.action = 'running'; S.progress = 0;
@@ -222,11 +249,46 @@ const DO = {
       render();
     }, 220);
   },
-  move: () => { S.wxMoved = true; S.quarantine += 2.7; S.wxMessage = '已把 2.7 GB（30198 个文件）移到隔离区'; },
-  restore: () => { S.quarantine = 0; S.wxMoved = false; S.wxMessage = '已还原'; },
-  purge: () => { S.purge = true; }, 'purge-no': () => { S.purge = false; },
-  'purge-yes': () => { S.free += S.quarantine; S.wxMessage = `已腾出 ${fmt(S.quarantine)}`; S.quarantine = 0; S.purge = false; },
-  kinds: () => { S.kinds = !S.kinds; }, ai: () => { S.ai = true; },
+  kind: id => { S.wx.on.has(id) ? S.wx.on.delete(id) : S.wx.on.add(id); S.wx.message = null; },
+  quit: () => { const go = S.quit; S.quit = null; S.wxRunning = false; go(); }, noquit: () => { S.quit = null; },
+  // 演示里按整类移走；应用会按所选的时间范围逐个文件移
+  move: () => needsQuit(() => DO.move()) || (() => {
+    const w = S.wx, gb = wxPicked(), moved = kinds.filter(k => w.on.has(k[0])).map(k => [k, k[3].length > 1 ? w.age : 0]);
+    w.quarantine.unshift({ gb, kinds: moved.map(([k, from]) => [k, k[3].splice(from)]) });
+    moved.forEach(([k]) => { if (!k[3].length) w.gone.add(k[0]); });
+    w.on = new Set(['cache', 'thumb', 'hd']); w.purging = false;
+    w.message = [`已移走 ${fmt(gb)}`, '可在隔离区还原或删除'];
+  })(),
+  restore: () => needsQuit(() => DO.restore()) || (() => {
+    const all = S.wx.quarantine.splice(0);
+    all.forEach(q => q.kinds.forEach(([k, sizes]) => { k[3].push(...sizes); S.wx.gone.delete(k[0]); }));
+    S.wx.message = ['已还原', fmt(all.reduce((t, q) => t + q.gb, 0))]; S.wx.purging = false;
+  })(),
+  purge: () => { S.wx.purging = !S.wx.purging; },
+  drop: () => {
+    const gb = S.wx.quarantine.splice(0).reduce((t, q) => t + q.gb, 0);
+    S.free += gb; S.wx.purging = false; S.wx.message = [`已删除 ${fmt(gb)}`, '空间已释放'];
+  },
+  save: () => { S.saved = '已保存，2 个模型可用'; },
+  wxdone: () => { S.wx.message = null; },
+  browse: id => { S.browse = id || null; S.quit = null; }, share: () => { S.share = !S.share; },
+  file: (id, n) => { const f = S.lists[id]; f.on.has(+n) ? f.on.delete(+n) : f.on.add(+n); f.message = null; },
+  pick: id => { const f = S.lists[id]; f.on = new Set(f.rows.filter(r => r.v === 'del').map(r => r.id)); f.offered = true; },
+  filedone: id => { S.lists[id].message = null; },
+  filemove: id => {
+    const f = S.lists[id], gone = f.rows.filter(r => f.on.has(r.id)), wx = gone.filter(r => r.place.startsWith('微信'));
+    if (wx.length && needsQuit(() => DO.filemove(id))) return;
+    f.on = new Set();
+    // 同一个微信文件会出现在两个列表里，一起去掉
+    Object.values(S.lists).forEach(l => {
+      l.rows = l.rows.filter(r => !(l === f ? gone : wx).some(g => g.name === r.name && g.place === r.place));
+      l.on = new Set(l.rows.filter(r => l.on.has(r.id)).map(r => r.id));
+      l.rows.forEach(r => { if (r.dup && l.rows.filter(x => x.dup === r.dup).length < 2) { r.dup = 0; if (r.v === 'keep') r.why = '近 3 个月的文件'; } });
+      if (l.filter === 'dup' && !l.rows.some(r => r.dup)) l.filter = 'all';
+    });
+    moveToQuarantine(wx.reduce((t, r) => t + r.mb, 0) / 1000);
+    f.message = [`已移走 ${fmt(gone.reduce((t, r) => t + r.mb, 0) / 1000)}`, id === 'wx' ? '可在微信页还原' : '在废纸篓和微信隔离区'];
+  },
 };
 panel.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
@@ -234,7 +296,16 @@ panel.addEventListener('click', e => {
   const [name, ...args] = b.dataset.do.split(':');
   DO[name](...args);
   render();
-  if (name === 'reset') { const s = panel.querySelector('[data-do=reset]'); s.classList.add('spin'); }
+  if (name === 'reset') panel.querySelector('[data-do=reset]').classList.add('spin');
+});
+panel.addEventListener('change', e => { 
+  const { dataset, value } = e.target;
+  if ('age' in dataset) S.wx.age = +value;
+  else if ('filter' in dataset) S.lists[dataset.filter].filter = value;
+  else if ('model' in dataset) S.model = value;
+  else if ('days' in dataset) S.days = +value;
+  else return;
+  render();
 });
 $('#broom').onclick = () => {
   const closed = panel.classList.toggle('closed');

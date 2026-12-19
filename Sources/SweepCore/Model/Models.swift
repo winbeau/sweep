@@ -9,17 +9,17 @@ public enum Tier: String, CaseIterable, Identifiable, Sendable, Codable {
 
     public var title: String {
         switch self {
-        case .reclaimable: return "放心清"
-        case .oneTime: return "删了就没了"
-        case .resident: return "自己决定"
+        case .reclaimable: return "缓存"
+        case .oneTime: return "删除后无法恢复"
+        case .resident: return "其他占用"
         }
     }
 
     public var detail: String {
         switch self {
-        case .reclaimable: return "都是缓存，用到时会自动重建"
-        case .oneTime: return "里面的内容找不回来，看一眼再删"
-        case .resident: return "是你的数据，Sweep 只显示不删"
+        case .reclaimable: return "需要时会重新生成"
+        case .oneTime: return "删除前请确认"
+        case .resident: return "仅显示大小"
         }
     }
 
@@ -115,7 +115,7 @@ public struct ScanGroup: Identifiable, Hashable, Sendable {
 }
 
 public struct Treadmill: Sendable, Hashable, Codable {
-    /// 清过几次以上算「清了还会长回来」
+    /// 清过几次以上算「反复增长的缓存」
     public static let threshold = 3
 
     public let count: Int
