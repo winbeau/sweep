@@ -1,0 +1,184 @@
+import Foundation
+import SweepCore
+
+let args = Array(CommandLine.arguments.dropFirst())
+let cmd = args.first ?? "scan"
+func flag(_ n: String) -> Bool { args.contains(n) }
+func val(_ n: String) -> String? {
+    guard let i = args.firstIndex(of: n), i + 1 < args.count else { return nil }
+    return args[i + 1]
+}
+func header(_ t: String) { print("\n  \(t)\n  " + String(repeating: "-", count: 58)) }
+
+func run() {
+    switch cmd {
+    case "scan":
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            let items = await Scanner.scan(incremental: flag("--fast"))
+            if flag("--json") {
+                let objs: [[String: Any]] = items.map {
+                    ["id": $0.target.id, "title": $0.target.fullTitle, "tier": $0.target.tier.rawValue,
+                     "path": $0.path, "bytes": $0.bytes, "inUse": $0.inUse,
+                     "count": $0.treadmill?.count ?? 0,
+                     "total": $0.treadmill?.totalBytes ?? 0] as [String: Any]
+                }
+                if let d = try? JSONSerialization.data(withJSONObject: objs, options: [.prettyPrinted, .sortedKeys]),
+                   let s = String(data: d, encoding: .utf8) { print(s) }
+            } else {
+                header("Sweep 扫描")
+                print("  可用 \(Fmt.bytes(Sizing.freeBytes())) / \(Fmt.bytes(Sizing.totalBytes()))")
+                var last: Tier?
+                for i in items where i.bytes > 0 {
+                    if i.target.tier != last {
+                        last = i.target.tier
+                        print("\n  【\(i.target.tier.title)】\(i.target.tier.detail)")
+                    }
+                    let tm = i.treadmill.map { " · 已清 \($0.count) 次" } ?? ""
+                    let use = i.inUse ? "  ⚠ 占用中" : ""
+                    let no = i.blocked.map { "  🔒 \($0)" } ?? ""
+                    print("    \(i.target.fullTitle)  \(Fmt.bytes(i.bytes))\(tm)\(use)\(no)")
+                }
+            }
+            sem.signal()
+        }
+        sem.wait()
+    case "clean":
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            var items = await Scanner.scan()
+            let tier = val("--tier").flatMap { Tier(rawValue: $0) } ?? .reclaimable
+            items = items.filter { $0.target.tier == tier && $0.canSelect && $0.bytes > 0 }
+            guard !items.isEmpty else { print("没有可清理项"); sem.signal(); return }
+            let total = items.reduce(0) { $0 + $1.bytes }
+            print("  将要清理 \(items.count) 项，共 \(Fmt.bytes(total))")
+            for i in items { print("    - \(i.target.fullTitle)  \(Fmt.bytes(i.bytes))") }
+            if !flag("--yes") {
+                print("\n  （dry-run，加 --yes 才真删）")
+                sem.signal(); return
+            }
+            let r = Cleaner.clean(items: items, dryRun: false, toTrash: flag("--trash"))
+            print("  已删 \(r.deleted.count) 项，实际释放 \(Fmt.bytes(max(0, r.freed)))")
+            for f in r.failed { print("    ✗ \(f.0): \(f.1)") }
+            print("  可用 \(Fmt.bytes(r.before)) → \(Fmt.bytes(r.after))")
+            sem.signal()
+        }
+        sem.wait()
+    case "history":
+        header("清理台账")
+        for (k, t) in History.treadmillIndex().sorted(by: { $0.value.totalBytes > $1.value.totalBytes }) {
+            print("  \(k)  已清 \(t.count) 次 · 累计 \(Fmt.bytes(t.totalBytes)) · 平均 \(String(format: "%.1f", t.intervalDays)) 天")
+        }
+    case "insights":
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            let items = await Scanner.scan()
+            header("建议")
+            for i in Insights.build(items: items) { print("  • \(i.text)") }
+            sem.signal()
+        }
+        sem.wait()
+    case "wechat" where val("--restore") != nil:
+        let r = WeChat.restore(batch: val("--restore")!)
+        print(r.ok ? "  已还原 \(r.count) 个文件" : "  找不到这个批次")
+    case "wechat":
+        let p = WeChat.scan(collectFiles: false).plan
+        header("微信专清")
+        guard p.installed else { print("  找不到微信数据目录"); break }
+        print("  总占用  \(Fmt.bytes(p.totalBytes))")
+        print("  低风险  \(Fmt.bytes(p.suggestedBytes))  (\(p.suggestedFiles) 个, \(p.groups.joined(separator: "/")))")
+        print("  需窗口  \(Fmt.bytes(p.windowBytes))")
+        print("  永不清  \(Fmt.bytes(p.neverBytes))")
+        for k in p.kinds { print("    \(k.title) (\(k.name)): \(Fmt.bytes(k.bytes))") }
+        for b in WeChat.quarantined() { print("  隔离区批次 \(b.id)  \(Fmt.bytes(b.bytes))") }
+    case "loginitem":
+        let sub = args.count > 1 ? args[1] : "status"
+        switch sub {
+        case "install":
+            let cliDir = (CommandLine.arguments[0] as NSString).deletingLastPathComponent
+            let candidates = ["/Applications/Sweep.app/Contents/MacOS/SweepApp", cliDir + "/SweepApp"]
+            guard let app = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
+                print("找不到 SweepApp（先运行 scripts/install.sh）")
+                break
+            }
+            guard LoginItem.install(executable: app) else { print("写入失败"); break }
+            print("已写 \(LoginItem.plistPath)")
+            print(LoginItem.launchctl("load", "-w", LoginItem.plistPath) ? "已加载，开机自启生效" : "launchctl load 失败")
+        case "uninstall":
+            LoginItem.launchctl("unload", "-w", LoginItem.plistPath)
+            LoginItem.uninstall()
+            print("已卸载开机自启")
+        default:
+            print(LoginItem.isInstalled ? "已安装: \(LoginItem.plistPath)" : "未安装")
+        }
+    case "index":
+        if flag("--record") {
+            let sem = DispatchSemaphore(value: 0)
+            Task {
+                let items = await Scanner.scan()
+                let w = WeChat.scan(collectFiles: false).plan
+                let sid = SweepIndex.record(items: items, wechat: w,
+                                            free: Sizing.freeBytes(), total: Sizing.totalBytes(),
+                                            minInterval: 0)
+                print("  已记录快照 id=\(sid)")
+                sem.signal()
+            }
+            sem.wait()
+        }
+        let snaps = SweepIndex.recentSnapshots(5)
+        header("本地索引")
+        print("  \(SweepIndex.dbPath)")
+        print("  快照数: \(snaps.count)")
+        for s in snaps { print("  ts=\(s.ts)  free=\(Fmt.bytes(s.free))") }
+        let d = SweepIndex.delta()
+        for x in d.prefix(5) where x.now != x.prev {
+            print("  \(x.item): \(Fmt.bytes(x.prev)) → \(Fmt.bytes(x.now))")
+        }
+    case "whitelist":
+        let wl = Safety.whitelist()
+        if wl.isEmpty { print("  白名单为空（编辑 \(Paths.whitelistFile)）") }
+        else { wl.sorted().forEach { print("  " + $0) } }
+    case "ai":
+        header("AI 建议")
+        if flag("--models") {
+            let sem = DispatchSemaphore(value: 0)
+            Task {
+                let list = await AIModels.list()
+                if list.isEmpty { print("  未配置或查询失败") }
+                for m in list { print("  " + m) }
+                sem.signal()
+            }
+            sem.wait()
+        } else if let m = val("--model") {
+            if AIConfig.saveModel(m) { print("  已将模型设为 \(m)") } else { print("  写入失败") }
+        } else if flag("--ask") {
+            let sem = DispatchSemaphore(value: 0)
+            Task {
+                let items = await Scanner.scan()
+                let w = WeChat.scan(collectFiles: false).plan
+                if let t = await AIAgent.run(
+                    prompt: "帮我看看现在能清什么，按能省的空间排序，给出建议和风险。",
+                    items: items, wechat: w) {
+                    print(t)
+                } else {
+                    print("  AI 未配置或调用失败")
+                    print("  配置：\(AI.configPath)")
+                    print("  {\"base_url\":\"https://api.deepseek.com\",\"model\":\"deepseek-chat\",\"api_key\":\"...\"}")
+                }
+                sem.signal()
+            }
+            sem.wait()
+        } else if AI.configured {
+            print("  ✔ 已配置 → \(AI.configPath)")
+            print("  加 --ask 生成建议")
+        } else {
+            print("  ✗ 未配置")
+            print("  写 \(AI.configPath)：")
+            print("  {\"base_url\":\"https://api.deepseek.com\",\"model\":\"deepseek-chat\",\"api_key\":\"...\"}")
+            print("  或设环境变量 SWEEP_AI_KEY / SWEEP_AI_BASE / SWEEP_AI_MODEL")
+        }
+    default:
+        print("用法: sweep scan|clean|history|insights|wechat|ai|index|loginitem|whitelist")
+    }
+}
+run()

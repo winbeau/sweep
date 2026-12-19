@@ -1,0 +1,21 @@
+# macOS
+.DS_Store
+
+# Swift / SwiftPM / Xcode
+.build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+
+# 构建产物
+dist/
+
+# 只留在本机的笔记
+docs/private/
+
+# Python
+__pycache__/
+
+# Claude Code 的本机配置
+.claude/
