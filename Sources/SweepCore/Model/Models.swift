@@ -163,6 +163,7 @@ public enum Paths {
     public static func expand(_ p: String) -> String {
         if p == "~" { return home }
         if p.hasPrefix("~/") { return home + "/" + p.dropFirst(2) }
+        if let fake = homeOverride, p == "/Applications" { return fake + p }   // 测试也不读真实的应用程序文件夹
         return p
     }
     public static var support: String {

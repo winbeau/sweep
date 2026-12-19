@@ -190,4 +190,9 @@ extension ScanAndCleanTests {
         XCTAssertEqual(plist["KeepAlive"] as? [String: Bool], ["SuccessfulExit": false])
         XCTAssertEqual(plist["ProgramArguments"] as? [String], ["/Applications/Sweep.app/x"])
     }
+
+    /// 测试机的「应用程序」可能有上百 GB，扫进去会拖垮所有测试
+    func testScanStaysInsideTemporaryHome() {
+        for target in Targets.registry { XCTAssertTrue(Paths.expand(target.template).hasPrefix(Paths.home + "/"), target.id) }
+    }
 }
