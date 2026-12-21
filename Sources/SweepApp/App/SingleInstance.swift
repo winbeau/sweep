@@ -9,6 +9,8 @@ enum SingleInstance {
 
     /// false 表示已经有同版本在运行，自己该退出
     static func acquire() -> Bool {
+        // 换了家目录的是测试，不和正在用的那个抢，更不能把它当旧版关掉
+        if ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] != nil { return true }
         mkdir(Paths.support, 0o755)
         guard lock(Paths.support + "/app.lock") else { return false }
         LoginItem.migrate()

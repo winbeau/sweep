@@ -14,7 +14,7 @@ final class Store {
         case finished(String, failures: [String])
     }
 
-    enum WeChatAccess { case missing, blocked, ready }
+    enum WeChatAccess: String { case missing, blocked, ready }
 
     // 扫描结果
     private(set) var items: [ScanItem] = []
@@ -68,6 +68,8 @@ final class Store {
     /// 正在看的文件列表；nil 时显示标签页
     var browser: FileBrowser?
     let documents = FileBrowser(.documents, title: "文件")
+    /// 看过的列表留着，再进去时直接显示，不用从头读
+    @ObservationIgnored private var browsers: [FileSource: FileBrowser] = [:]
     /// 变了就说明列表要重新读磁盘（手动刷新、还原、没移成）。已知移走了哪些时不用读，直接从列表去掉。
     private(set) var fileEpoch = 0
     /// 正在移动的文件
@@ -92,6 +94,8 @@ final class Store {
         sharesNames = defaults.object(forKey: "sweepShareNames") as? Bool
         groupNotes = defaults.dictionary(forKey: "sweepGroupNotes") as? [String: String] ?? [:]
         config = AIConfig.stored() ?? AIConfig()
+        // 沿用上次的结果，免得标签页过一会才冒出来
+        wechatAccess = defaults.string(forKey: "sweepWeChatAccess").flatMap(WeChatAccess.init) ?? .missing
         if let last = Scanner.loadLast() {
             apply(items: last.items.map { $0.refreshed() }, wechat: last.wechat, date: last.date,
                   free: Sizing.freeBytes(), total: Sizing.totalBytes())
@@ -123,17 +127,26 @@ final class Store {
 
     // MARK: 扫描
 
-    /// 面板打开时调用：先看着旧结果，过期了再悄悄刷新
+    /// 一次都没扫完过，数字还不知道
+    var awaitingFirstScan: Bool { lastScan == nil }
+
+    /// 面板出现之前调用，只收拾界面状态，不碰磁盘
     func panelWillShow() {
         guard !isDemo else { return }
         if case .finished = cleanState { cleanState = .idle }
         if cleanState == .confirming { cleanState = .idle }
         clearWeChatMessage()
         if quitStep != .quitting { cancelQuit() }
-        (browser ?? (page == .files ? documents : nil))?.panelWillShow(self)
+        (browser ?? (page == .files ? documents : nil))?.reset()
         showSettings = false
-        items = items.map { $0.refreshed() }
-        regroup()
+    }
+
+    /// 面板已经画出来了：先看着旧结果，过期了再悄悄刷新
+    func panelDidShow() {
+        guard !isDemo else { return }
+        (browser ?? (page == .files ? documents : nil))?.refreshIfStale(self)
+        let fresh = items.map { $0.refreshed() }
+        if fresh != items { items = fresh; regroup() }
         loadSide()
         if lastScan.map({ Date().timeIntervalSince($0) > 60 }) ?? true { refresh(incremental: true) }
     }
@@ -177,6 +190,10 @@ final class Store {
             loadSide()
             updateGroupNotes()
             if rescanQueued { rescanQueued = false; refresh(incremental: false) }
+            // 看过「文件」页的人多半还会看（也已经给过权限），先在后台读好
+            if background, UserDefaults.standard.bool(forKey: Self.readsDocuments), documents.report == nil {
+                documents.load(self, qos: .utility)
+            }
         }
     }
 
@@ -219,6 +236,7 @@ final class Store {
             }.value
             freeBytes = side.free
             wechatAccess = side.access
+            UserDefaults.standard.set(side.access.rawValue, forKey: "sweepWeChatAccess")
             if !wechatBusy { quarantine = side.quarantine; purgeExpired() }
             launchAtLogin = side.login
             if page == .wechat && side.access == .missing && quarantine.isEmpty { page = .clean }
@@ -401,8 +419,13 @@ final class Store {
     // MARK: 文件
 
     func browse(_ source: FileSource, title: String) {
-        browser = FileBrowser(source, title: title)
+        let list = browsers[source] ?? FileBrowser(source, title: title)
+        browsers[source] = list
+        list.reopen(self)
+        browser = list
     }
+
+    static let readsDocuments = "sweepReadsDocuments"
 
     /// 点了清理，文件还在路上：先从所有列表里去掉
     func filesWillMove(_ paths: Set<String>) { inFlight = paths; dropFromLists(paths) }
@@ -424,6 +447,7 @@ final class Store {
     private func dropFromLists(_ paths: Set<String>) {
         documents.drop(paths)
         browser?.drop(paths)
+        for list in browsers.values where list !== browser { list.drop(paths) }
     }
 
     private func subtract(wechat files: [(WeChatCategory, Int64, Int64)]) {

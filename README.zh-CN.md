@@ -154,7 +154,7 @@ git clone https://github.com/winbeau/sweep.git
 cd sweep
 swift build && swift test
 ./scripts/install.sh                 # 编译并装到 /Applications；加 --login 开机自启
-VERSION=0.3.0 ./scripts/release.sh   # 打 dist/*.dmg、*.zip 和 SHA256SUMS
+VERSION=0.3.1 ./scripts/release.sh   # 打 dist/*.dmg、*.zip 和 SHA256SUMS
 ```
 
 ## 目录结构

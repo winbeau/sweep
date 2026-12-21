@@ -102,34 +102,34 @@ public enum FileLister {
     }
 
     /// 会阻塞，放到后台线程调用
-    public static func load(_ source: FileSource) -> FileReport {
+    public static func load(_ source: FileSource, qos: QualityOfService = .userInitiated) -> FileReport {
         var entries: [FileEntry]
         var denied: [String] = []
         switch source {
         case .wechat(let category, let age):
-            entries = wechat([category], age: age)
+            entries = wechat([category], age: age, qos)
         case .documents:
             let roots = folders
             denied = roots.filter { isDenied($0.path) }.map(\.title) + (WeChat.permissionBlocked() ? ["微信"] : [])
-            entries = walk(roots, only: officeExtensions).filter { !$0.inProject }
-            entries += wechat([.file, .forward], age: .any).filter { officeExtensions.contains($0.ext) }
+            entries = walk(roots, only: officeExtensions, qos).filter { !$0.inProject }
+            entries += wechat([.file, .forward], age: .any, qos).filter { officeExtensions.contains($0.ext) }
         case .folder(let title, let path):
-            entries = walk([(title, path)], only: nil)
+            entries = walk([(title, path)], only: nil, qos)
         }
         entries.sort { ($0.bytes, $1.path) > ($1.bytes, $0.path) }
         return FileReport(entries: entries, duplicates: Duplicates.find(entries), denied: denied)
     }
 
-    private static func wechat(_ categories: Set<WeChatCategory>, age: WeChatAge) -> [FileEntry] {
-        WeChat.scan(choice: WeChatChoice(categories: categories, age: age)).eligible.compactMap { e in
+    private static func wechat(_ categories: Set<WeChatCategory>, age: WeChatAge, _ qos: QualityOfService) -> [FileEntry] {
+        WeChat.scan(choice: WeChatChoice(categories: categories, age: age), qos: qos).eligible.compactMap { e in
             WeChatCategory.of(e.kind).map {
                 FileEntry(path: e.path, bytes: e.bytes, modified: e.modified, origin: .wechat(rel: e.rel, category: $0))
             }
         }
     }
 
-    private static func walk(_ roots: [(title: String, path: String)], only: Set<String>?) -> [FileEntry] {
-        let found = TreeWalker.walk(roots: roots.map(\.path)) { FileVisitor(roots: roots, only: only) }.flatMap(\.entries)
+    private static func walk(_ roots: [(title: String, path: String)], only: Set<String>?, _ qos: QualityOfService) -> [FileEntry] {
+        let found = TreeWalker.walk(roots: roots.map(\.path), qos: qos) { FileVisitor(roots: roots, only: only) }.flatMap(\.entries)
         var projects = ProjectFinder()
         return found.map { e in
             guard case .folder(_, let root) = e.origin,

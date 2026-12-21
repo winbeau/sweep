@@ -16,8 +16,10 @@ struct FileListPage: View {
                 Text("没有权限读取\(denied.joined(separator: "、"))").font(.system(size: 11)).foregroundStyle(.secondary)
                     .padding(.horizontal, PanelMetrics.inset).frame(height: 24)
             }
-            if browser.rows.isEmpty {
-                Text(browser.report == nil ? "正在读取…" : "没有文件")
+            if browser.report == nil {
+                LoadingRows(count: Self.loadingRows, height: Row.tall)
+            } else if browser.rows.isEmpty {
+                Text("没有文件")
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 80)
             }
@@ -29,14 +31,17 @@ struct FileListPage: View {
 
     private static let questionHeight: CGFloat = 84
 
+    private static let loadingRows = 6
+
     private var contentHeight: CGFloat {
-        CGFloat(browser.rows.count) * Row.tall + (browser.rows.isEmpty ? 80 : 0) + (asksToShare ? Self.questionHeight : 0)
+        if browser.report == nil { return CGFloat(Self.loadingRows) * Row.tall }
+        return CGFloat(browser.rows.count) * Row.tall + (browser.rows.isEmpty ? 80 : 0) + (asksToShare ? Self.questionHeight : 0)
             + (browser.report?.denied.isEmpty == false ? 24 : 0)
     }
 
     private var overview: some View {
         let rest = browser.totalBytes - browser.suggestedBytes
-        return Overview(value: browser.report == nil ? "–" : Fmt.bytes(browser.totalBytes),
+        return Overview(value: browser.report == nil ? nil : Fmt.bytes(browser.totalBytes),
                         label: browser.report.map { "\($0.entries.count) 个文件" } ?? "",
                         legend: browser.suggestedBytes > 0 ? "建议删除 \(Fmt.bytes(browser.suggestedBytes))" : nil,
                         parts: [(browser.suggestedBytes, AnyShapeStyle(Color.accentColor)), (max(rest, 1), AnyShapeStyle(.primary.opacity(0.2)))])
@@ -52,8 +57,8 @@ struct FileListPage: View {
             }
             .fixedSize().accessibilityLabel("显示哪些文件")
             Spacer()
-            if browser.loading || browser.refining {
-                ProgressView().controlSize(.mini).help("正在更新建议")
+            if browser.loading || browser.refining || browser.sorting {
+                ProgressView().controlSize(.mini).help("正在更新")
             }
             if browser.filter != .duplicates {
                 Menu(browser.order.title) {
@@ -88,7 +93,9 @@ struct FileListPage: View {
     private var action: some View {
         let count = browser.selection.count
         Group {
-            if browser.busy {
+            if browser.report == nil {
+                LoadingAction(title: "正在读取文件", detail: "读完后给出建议")
+            } else if browser.busy {
                 ActionRow(title: "正在移走 \(browser.moving) 个文件", detail: "请稍候") {
                     ProgressView().controlSize(.small).frame(width: 46).glassCapsule(height: PanelMetrics.actionHeight)
                 }

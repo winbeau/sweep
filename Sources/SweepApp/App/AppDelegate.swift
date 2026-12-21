@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = Store()
     private var clickMonitor: Any?
     private var hiddenAt = Date.distantPast
+    /// 面板正透明着预热，对用户来说还没打开
+    private var warming = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Self.editMenu()
@@ -34,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         if ProcessInfo.processInfo.environment["SWEEP_OPEN"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.show() }
+        } else {
+            DispatchQueue.main.async { self.warmUp() }
         }
     }
 
@@ -64,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.level = .popUpMenu
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.hidesOnDeactivate = false
-        p.animationBehavior = .utilityWindow
+        p.animationBehavior = .none   // 和系统菜单一样，点了就在
         p.title = "Sweep"
         p.delegate = self
         p.onCancel = { [weak self] in self?.cancel() }
@@ -72,8 +76,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return p
     }
 
+    /// 启动后先把面板搭好、透明地画一遍，第一次点击就不用等
+    private func warmUp() {
+        guard panel == nil else { return }
+        let p = makePanel()
+        panel = p
+        warming = true
+        p.alphaValue = 0
+        p.ignoresMouseEvents = true
+        p.orderFrontRegardless()
+        p.displayIfNeeded()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+            guard warming else { return }   // 这期间已经被点开了
+            p.orderOut(nil)
+            endWarmUp(p)
+        }
+    }
+
+    private func endWarmUp(_ p: SweepPanel) {
+        warming = false
+        p.alphaValue = 1
+        p.ignoresMouseEvents = false
+    }
+
     @objc private func toggle() {
-        if panel?.isVisible == true { hide(); return }
+        if panel?.isVisible == true, !warming { hide(); return }
         // 点图标时面板先因失焦关掉，紧接着的这次点击不该把它又打开
         guard Date().timeIntervalSince(hiddenAt) > 0.25 else { return }
         show()
@@ -82,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func show() {
         let p = panel ?? makePanel()
         panel = p
+        if warming { endWarmUp(p) }
         store.panelWillShow()
 
         let window = statusItem?.button?.window
@@ -96,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         p.setFrameOrigin(NSPoint(x: origin.x - PanelMetrics.shadowMargin, y: origin.y - PanelMetrics.shadowMargin))
         p.makeKeyAndOrderFront(nil)
+        // 先让画面出来，再去读磁盘，免得扫描线程和第一帧抢 CPU
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
+            if p.isVisible { store.panelDidShow() }
+        }
         #if DEBUG
         DemoShots.run(panel: p, store: store)
         #endif

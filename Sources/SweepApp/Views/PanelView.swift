@@ -161,9 +161,9 @@ struct Module<Header: View, Content: View>: View {
     }
 }
 
-/// 大数字、说明、分段条，右边一句话说明蓝色那段是什么
+/// 大数字、说明、分段条，右边一句话说明蓝色那段是什么。还不知道数字时 value 给 nil，显示占位
 struct Overview: View {
-    let value: String
+    let value: String?
     let label: String
     var color: Color = .primary
     let legend: String?
@@ -172,9 +172,11 @@ struct Overview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(value).font(.system(size: 24, weight: .semibold)).foregroundStyle(color)
+                Text(value ?? " ").font(.system(size: 24, weight: .semibold)).foregroundStyle(color)
+                    .overlay(alignment: .leading) { if value == nil { Placeholder(width: 104, height: 20) } }
                 HStack(spacing: 5) {
-                    Text(label).foregroundStyle(.secondary)
+                    Text(value == nil ? " " : label).foregroundStyle(.secondary)
+                        .overlay(alignment: .leading) { if value == nil { Placeholder(width: 72, height: 9) } }
                     Spacer()
                     if let legend {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6)

@@ -37,6 +37,8 @@ final class FileBrowser {
     private(set) var selection = Set<String>()
     private(set) var loading = false
     private(set) var refining = false
+    /// 正在后台按名称排序，先显示原来的顺序
+    private(set) var sorting = false
     private(set) var busy = false
     private(set) var moving = 0
     private(set) var message = ""
@@ -62,6 +64,7 @@ final class FileBrowser {
     /// 重复文件 → 它那组里建议保留的一份
     @ObservationIgnored private(set) var keepers: [String: FileEntry] = [:]
     @ObservationIgnored private var refineTask: Task<Void, Never>?
+    @ObservationIgnored private var sortTask: Task<Void, Never>?
 
     init(_ source: FileSource, title: String) { self.source = source; self.title = title }
 
@@ -72,15 +75,29 @@ final class FileBrowser {
     // MARK: 读取
 
     /// 别处清理过文件，或者还没读过，就重新读
-    func loadIfNeeded(_ store: Store) { if report == nil || epoch != store.fileEpoch { load(store) } }
+    func loadIfNeeded(_ store: Store) {
+        if source == .documents, !store.isDemo { UserDefaults.standard.set(true, forKey: Store.readsDocuments) }
+        if report == nil || epoch != store.fileEpoch { load(store) }
+    }
 
-    func panelWillShow(_ store: Store) {
+    /// 面板重新打开：收起上次的提示
+    func reset() {
         offered = []
         clearMessage()
+    }
+
+    /// 从上一层再点进来：列表还在，勾选从头来
+    func reopen(_ store: Store) {
+        reset()
+        if !busy { selection = [] }
+        refreshIfStale(store)
+    }
+
+    func refreshIfStale(_ store: Store) {
         if report != nil, Date().timeIntervalSince(loadedAt) > 60 { load(store) }
     }
 
-    func load(_ store: Store) {
+    func load(_ store: Store, qos: QualityOfService = .userInitiated) {
         if store.isDemo && report != nil { return }   // 演示数据已经在内存里改过了
         guard !loading, !busy else { reloadQueued = true; return }
         loading = true
@@ -88,8 +105,8 @@ final class FileBrowser {
         let source = source, demo = store.isDemo
         Task {
             let first = report == nil
-            var loaded = await Task.detached(priority: .userInitiated) {
-                let report = demo ? await Demo.files(source) : FileLister.load(source)
+            var loaded = await Task.detached(priority: qos == .utility ? .utility : .userInitiated) {
+                let report = demo ? await Demo.files(source) : FileLister.load(source, qos: qos)
                 return Content(report)
             }.value
             // 读的时候又清理过：已经移走的、正在移的，都不能再带回来
@@ -153,6 +170,7 @@ final class FileBrowser {
         totalBytes -= removed
         suggested.removeAll { gone.contains($0.path) }
         suggestedBytes = suggested.reduce(0) { $0 + $1.bytes }
+        sortTask?.cancel()   // 排的是移走之前的清单，重算后会再排
         if wasAll { rows = entries } else { rows.removeAll { gone.contains($0.path) } }
         selection.subtract(gone)
 
@@ -199,6 +217,8 @@ final class FileBrowser {
     }
 
     private func arrange() {
+        sortTask?.cancel()
+        sorting = false
         guard let report else { return }
         if filter == .duplicates {   // 同一组的挨在一起，保留的在最前
             let byPath = Dictionary(report.entries.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
@@ -209,7 +229,20 @@ final class FileBrowser {
         switch order {
         case .size: break   // 读出来就是从大到小
         case .date: list.sort { $0.modified < $1.modified }
-        case .name: list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .name:   // 几千个文件名按本地规则比较要近百毫秒，放到后台
+            sorting = true
+            let unsorted = list
+            sortTask = Task {
+                let sorted = await Task.detached(priority: .userInitiated) {
+                    unsorted.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                }.value
+                guard !Task.isCancelled else { return }
+                rows = sorted
+                sorting = false
+            }
+            let current = Set(unsorted.map(\.path))
+            rows.removeAll { !current.contains($0.path) }
+            if !rows.isEmpty { return }
         }
         rows = list
     }

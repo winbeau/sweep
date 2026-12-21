@@ -154,7 +154,7 @@ git clone https://github.com/winbeau/sweep.git
 cd sweep
 swift build && swift test
 ./scripts/install.sh                 # build and install to /Applications; --login to launch at login
-VERSION=0.3.0 ./scripts/release.sh   # dist/*.dmg, *.zip and SHA256SUMS
+VERSION=0.3.1 ./scripts/release.sh   # dist/*.dmg, *.zip and SHA256SUMS
 ```
 
 ## Project layout

@@ -7,8 +7,9 @@ struct WeChatPage: View {
 
     var body: some View {
         let plan = store.wechat.flatMap { $0.installed ? $0 : nil }
+        let loading = store.wechat == nil && store.wechatAccess == .ready
         Module(maxHeight: plan == nil ? 480 : 412) {
-            if let plan { overview(plan) }
+            if let plan { overview(plan) } else if loading { Overview(value: nil, label: "", legend: nil, parts: [(1, AnyShapeStyle(.primary.opacity(0.12)))]) }
         } content: {
             if store.wechatAccess == .blocked { permission }
             if !store.quarantine.isEmpty {
@@ -16,6 +17,7 @@ struct WeChatPage: View {
                 quarantineRow
                 if plan != nil { SectionDivider() }
             }
+            if loading { LoadingRows() }
             if let plan {
                 categories("缓存", WeChatCategory.caches, plan)
                 SectionDivider()
@@ -24,7 +26,7 @@ struct WeChatPage: View {
                 Row(mark: .locked, title: "聊天记录和账号数据", bytes: plan.neverBytes, action: {})
             }
         }
-        if let plan { action(plan) }
+        if let plan { action(plan) } else if loading { LoadingAction(title: "正在统计微信文件", detail: "需要几秒") }
     }
 
     private func overview(_ plan: WeChatPlan) -> some View {

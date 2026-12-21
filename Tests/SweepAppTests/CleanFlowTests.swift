@@ -42,6 +42,46 @@ final class CleanFlowTests: XCTestCase {
 
     private func settled(_ store: Store) async { await wait("扫描结束") { !store.scanning && store.lastScan != nil && store.wechat != nil } }
 
+    /// 看过的列表再点进去要马上有内容，勾选从头来
+    func testReopenedListShowsImmediately() async throws {
+        for i in 0..<20 { try put(account + "/msg/file/2026-01/资料\(i).pdf", "内容\(i)") }
+        let store = Store()
+        await settled(store)
+        store.browse(.wechat(.file, .any), title: "文件")
+        let list = try XCTUnwrap(store.browser)
+        list.load(store)
+        await wait("列表读完") { list.report != nil && !list.loading }
+        list.toggle(list.rows[0])
+        store.browser = nil
+        store.browse(.wechat(.file, .any), title: "文件")
+        XCTAssertEqual(store.browser?.rows.count, 20)
+        XCTAssertEqual(store.browser?.selection, [])
+    }
+
+    func testSortingByNameKeepsRowsVisible() async throws {
+        for i in 0..<30 { try put("Documents/资料\(i).pdf", "内容\(i)" + String(repeating: "x", count: i * 5000)) }
+        let store = Store()
+        await settled(store)
+        let list = store.documents
+        list.load(store)
+        await wait("列表读完") { list.report != nil && !list.loading }
+        list.order = .name
+        XCTAssertEqual(list.rows.count, 30, "排好之前先显示原来的")
+        await wait("排好") { !list.sorting }
+        XCTAssertEqual(list.rows.prefix(3).map(\.name), ["资料0.pdf", "资料1.pdf", "资料2.pdf"])
+    }
+
+    /// 面板出现之前不能有等磁盘的工作
+    func testShowingPanelDoesNotWait() async throws {
+        let store = Store()
+        XCTAssertTrue(store.awaitingFirstScan, "没扫完时显示加载动画")
+        let start = Date()
+        store.panelWillShow()
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.05)
+        await settled(store)
+        XCTAssertFalse(store.awaitingFirstScan)
+    }
+
     func testCleaningOneListUpdatesEverything() async throws {
         let body = String(repeating: "x", count: 2000)
         for i in 0..<3300 { try put(account + "/msg/file/2026-0\(i % 9 + 1)/资料\(i).pdf", body + "\(i)") }

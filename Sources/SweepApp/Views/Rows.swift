@@ -124,3 +124,57 @@ struct SegmentBar: View {
         .frame(height: 6).clipShape(Capsule()).accessibilityHidden(true)
     }
 }
+
+/// 还没读到内容时的占位条，缓慢明暗变化
+struct Placeholder: View {
+    let width: CGFloat
+    var height: CGFloat = 11
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let bar = RoundedRectangle(cornerRadius: min(4, height / 2), style: .continuous).fill(.primary.opacity(0.2))
+            .frame(width: width, height: height)
+        if still { bar } else {
+            bar.phaseAnimator([1.0, 0.5]) { view, opacity in view.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.75) }
+        }
+    }
+}
+
+/// 列表的占位，行高和真的一样，内容出来时位置不会跳
+struct LoadingRows: View {
+    var count = 6
+    var height: CGFloat = 28
+    private static let widths: [CGFloat] = [118, 92, 136, 104, 84, 126]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { i in
+                HStack(spacing: 11) {
+                    Placeholder(width: 14, height: 14)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Placeholder(width: Self.widths[i % 6])
+                        if height > 30 { Placeholder(width: Self.widths[(i + 2) % 6] * 0.7, height: 8) }
+                    }
+                    Spacer()
+                    Placeholder(width: 46)
+                }
+                .frame(height: height)
+            }
+        }
+        .padding(.horizontal, PanelMetrics.inset + 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("正在读取")
+    }
+}
+
+/// 底部一行在读取时的样子
+struct LoadingAction: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        ActionRow(title: title, detail: detail) {
+            ProgressView().controlSize(.small).frame(width: PanelMetrics.actionHeight).glassCapsule(height: PanelMetrics.actionHeight)
+        }
+    }
+}

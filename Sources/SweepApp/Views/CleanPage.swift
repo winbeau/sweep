@@ -9,8 +9,10 @@ struct CleanPage: View {
         Module(maxHeight: 420) {
             Capacity()
         } content: {
-            if sections.isEmpty {
-                Text(store.scanning ? "正在扫描…" : "没有可清理的项目")
+            if store.awaitingFirstScan {
+                LoadingRows()
+            } else if sections.isEmpty {
+                Text("没有可清理的项目")
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 80)
             }
@@ -20,7 +22,7 @@ struct CleanPage: View {
                 ForEach(section.groups) { GroupRow(group: $0) }
             }
         }
-        CleanAction()
+        if store.awaitingFirstScan { LoadingAction(title: "正在扫描", detail: "第一次需要几秒") } else { CleanAction() }
     }
 
     /// 按删除后的影响分段，而不是按技术类别
@@ -54,7 +56,7 @@ private struct Capacity: View {
         let critical = store.health == .critical
         let used = store.totalBytes - store.freeBytes
         let easy = min(store.easyBytes, used)
-        Overview(value: store.totalBytes == 0 ? "–" : Fmt.bytes(store.freeBytes),
+        Overview(value: store.totalBytes == 0 ? nil : Fmt.bytes(store.freeBytes),
                  label: critical ? "可用，空间不足" : "可用，共 \(Fmt.bytes(store.totalBytes))",
                  color: critical ? .red : .primary,
                  legend: easy > 0 ? "可清理 \(Fmt.bytes(easy))" : nil,
