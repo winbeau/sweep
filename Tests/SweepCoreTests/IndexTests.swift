@@ -7,7 +7,7 @@ final class IndexTests: XCTestCase {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString).path
         try FileManager.default.createDirectory(atPath: home, withIntermediateDirectories: true)
         Paths.homeOverride = home
-        defer { Paths.homeOverride = nil; try? FileManager.default.removeItem(atPath: home) }
+        defer { Paths.homeOverride = NSTemporaryDirectory() + "sweep-idle"; try? FileManager.default.removeItem(atPath: home) }
         DispatchQueue.concurrentPerform(iterations: 80) { i in
             if i % 2 == 0 { SweepIndex.record(items: [], wechat: nil, free: Int64(i), total: 100, minInterval: 0) }
             else { _ = SweepIndex.recentSnapshots(5) }

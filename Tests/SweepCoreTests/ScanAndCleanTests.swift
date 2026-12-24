@@ -14,7 +14,7 @@ final class ScanAndCleanTests: XCTestCase {
     }
 
     override func tearDown() {
-        Paths.homeOverride = nil
+        Paths.homeOverride = NSTemporaryDirectory() + "sweep-idle"
         try? fm.removeItem(atPath: home)
     }
 

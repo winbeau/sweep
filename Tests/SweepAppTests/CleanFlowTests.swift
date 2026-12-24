@@ -20,7 +20,7 @@ final class CleanFlowTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        Paths.homeOverride = nil
+        Paths.homeOverride = NSTemporaryDirectory() + "sweep-idle"
         WeChat.runningOverride = nil
         try? fm.removeItem(atPath: home)
     }
@@ -69,6 +69,18 @@ final class CleanFlowTests: XCTestCase {
         XCTAssertEqual(list.rows.count, 30, "排好之前先显示原来的")
         await wait("排好") { !list.sorting }
         XCTAssertEqual(list.rows.prefix(3).map(\.name), ["资料0.pdf", "资料1.pdf", "资料2.pdf"])
+    }
+
+    /// 没做完的后台任务不能写到换过的目录里
+    func testLateTasksDoNotWriteIntoAnotherHome() async throws {
+        let old = Store()
+        let other = fm.temporaryDirectory.path + "/sweep-" + UUID().uuidString
+        Paths.homeOverride = other
+        defer { try? fm.removeItem(atPath: other) }
+        await wait("旧的扫描结束") { !old.scanning }
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertNil(old.lastScan)
+        XCTAssertFalse(fm.fileExists(atPath: Paths.lastScanFile))
     }
 
     /// 面板出现之前不能有等磁盘的工作

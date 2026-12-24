@@ -86,6 +86,9 @@ final class Store {
     @ObservationIgnored private var userTouchedSelection = false
     @ObservationIgnored private var rescanQueued = false
     @ObservationIgnored let isDemo = Demo.isOn
+    /// 这个实例管的家目录。测试会换目录，上一个实例没做完的后台任务不能写到新目录里去。
+    @ObservationIgnored private let home = Paths.home
+    private var isCurrent: Bool { home == Paths.home }
 
     init() {
         if isDemo { Demo.fill(self); return }
@@ -160,12 +163,13 @@ final class Store {
         Task {
             let folders = await Scanner.folders()
             measuringFolders = false
+            guard isCurrent else { return }
             foldersAt = .now
             items = items.filter { !$0.isFolder } + folders
             regroup()
             if let date = lastScan {
                 let last = LastScan(date: date, items: items, wechat: wechat)
-                Task.detached(priority: .utility) { Scanner.saveLast(last) }
+                Task.detached(priority: .utility) { [home] in if home == Paths.home { Scanner.saveLast(last) } }
             }
         }
     }
@@ -204,6 +208,7 @@ final class Store {
             let (items, wechat) = await (scanned, plan)
             let (free, total) = await Task.detached { (Sizing.freeBytes(), Sizing.totalBytes()) }.value
             scanning = false
+            guard isCurrent else { return }
             guard generation == self.generation else {   // 扫描期间又清理过，这份结果会把删掉的带回来
                 refresh(incremental: incremental && !rescanQueued)
                 return
@@ -215,7 +220,8 @@ final class Store {
             // 平时半小时记一次；清理过就立刻记
             let interval: TimeInterval = recordNow ? 0 : 1800
             recordNow = false
-            Task.detached(priority: .utility) {
+            Task.detached(priority: .utility) { [home] in
+                guard home == Paths.home else { return }
                 Scanner.saveLast(LastScan(date: now, items: everything, wechat: wechat))
                 SweepIndex.record(items: everything, wechat: wechat, free: free, total: total, minInterval: interval)
             }
@@ -267,6 +273,7 @@ final class Store {
                  quarantine: WeChat.quarantined(),
                  login: LoginItem.isInstalled)
             }.value
+            guard isCurrent else { return }
             freeBytes = side.free
             wechatAccess = side.access
             UserDefaults.standard.set(side.access.rawValue, forKey: "sweepWeChatAccess")

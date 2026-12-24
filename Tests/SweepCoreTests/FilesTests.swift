@@ -16,7 +16,7 @@ final class FilesTests: XCTestCase {
     }
 
     override func tearDown() {
-        Paths.homeOverride = nil
+        Paths.homeOverride = NSTemporaryDirectory() + "sweep-idle"
         WeChat.runningOverride = nil
         FileCleanup.trash = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
         StubModel.reply = nil
