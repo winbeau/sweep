@@ -79,8 +79,10 @@ final class ScanAndCleanTests: XCTestCase {
         try write("Library/Caches/pip/wheel")
         let items = await Scanner.scan()
         let vm = try XCTUnwrap(items.first { $0.target.id == "claude-vm" })
-        XCTAssertNotNil(vm.blocked)
-        XCTAssertFalse(vm.canSelect)
+        XCTAssertNil(vm.blocked, "保护目录里只单独放行这一个")
+        let beside = CleanupTarget(id: "x", title: "", tier: .reclaimable, category: "",
+                                   template: "~/Library/Application Support/Claude", note: "")
+        XCTAssertNotNil(Safety.validate(path: beside.template, target: beside))
         XCTAssertTrue(try XCTUnwrap(items.first { $0.target.id == "pip" }).canSelect)
 
         // 扫描后目录被换成符号链接：动手前的复查要拦住
@@ -96,12 +98,6 @@ final class ScanAndCleanTests: XCTestCase {
         XCTAssertNil(Safety.validate(path: "~/.npm", target: npm))
         XCTAssertNotNil(Safety.validate(path: "~/.npmrc", target: npm))
         XCTAssertNotNil(Safety.validate(path: "~/.npm/../.ssh", target: npm))
-    }
-
-    func testRustProjectsAreFoundAndNamed() throws {
-        try write("Developer/a/target/debug/x"); try write("Developer/b/src-tauri/target/debug/x")
-        try write("Developer/b/node_modules/c/target/debug/x"); try write("Developer/.hidden/target/debug/x")
-        XCTAssertEqual(Targets.rustDebugTargets().map(\.title), ["a", "b/src-tauri"])
     }
 
     func testIncrementalScanSeesChanges() async throws {

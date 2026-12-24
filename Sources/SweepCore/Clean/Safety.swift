@@ -29,6 +29,8 @@ public enum Safety {
         "Library/Application Support", "Library/Preferences", "Library/LaunchAgents",
         "Library/LaunchDaemons"
     ]
+    /// 保护目录里单独放行的，必须一字不差
+    static let exceptions: Set<String> = ["Library/Application Support/Claude/vm_bundles"]
 
     public static func whitelist() -> Set<String> {
         guard let s = try? String(contentsOfFile: Paths.whitelistFile, encoding: .utf8) else { return [] }
@@ -48,7 +50,7 @@ public enum Safety {
 
         // 保护目录：连前缀都拒绝
         let rel = String(expanded.dropFirst(home.count + 1))
-        for p in protected {
+        for p in protected where !exceptions.contains(rel) {
             if rel == p || rel.hasPrefix(p + "/") { return .protectedPrefix(p) }
         }
 

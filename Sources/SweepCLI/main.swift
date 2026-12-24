@@ -15,7 +15,8 @@ func run() {
     case "scan":
         let sem = DispatchSemaphore(value: 0)
         Task {
-            let items = await Scanner.scan(incremental: flag("--fast"))
+            var items = await Scanner.scan(incremental: flag("--fast"))
+            if !flag("--fast") { items += await Scanner.folders(qos: .userInitiated) }
             if flag("--json") {
                 let objs: [[String: Any]] = items.map {
                     ["id": $0.target.id, "title": $0.target.fullTitle, "tier": $0.target.tier.rawValue,

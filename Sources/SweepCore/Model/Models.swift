@@ -2,6 +2,8 @@ import Foundation
 
 public enum Tier: String, CaseIterable, Identifiable, Sendable, Codable {
     case reclaimable
+    /// 删了能再下载或安装，但不会自己回来，所以不预先勾选
+    case refetch
     case oneTime
     case resident
 
@@ -10,6 +12,7 @@ public enum Tier: String, CaseIterable, Identifiable, Sendable, Codable {
     public var title: String {
         switch self {
         case .reclaimable: return "缓存"
+        case .refetch: return "删除后要重新下载"
         case .oneTime: return "删除后无法恢复"
         case .resident: return "其他占用"
         }
@@ -18,6 +21,7 @@ public enum Tier: String, CaseIterable, Identifiable, Sendable, Codable {
     public var detail: String {
         switch self {
         case .reclaimable: return "需要时会重新生成"
+        case .refetch: return "再用到时要手动安装"
         case .oneTime: return "删除前请确认"
         case .resident: return "仅显示大小"
         }
@@ -42,13 +46,17 @@ public struct CleanupTarget: Identifiable, Hashable, Sendable, Codable {
     public let requiresQuit: String?
     /// 维护建议
     public let hint: String?
+    /// 工具生成的目录是哪一种
+    public let kind: ProjectKind?
+    /// 模拟器镜像的编号，由 simctl 删除
+    public let simulator: String?
 
     public init(id: String, title: String, tier: Tier, category: String, template: String,
                 note: String, deletesContents: Bool = false, requiresQuit: String? = nil,
-                hint: String? = nil, group: String? = nil) {
+                hint: String? = nil, group: String? = nil, kind: ProjectKind? = nil, simulator: String? = nil) {
         self.id = id; self.title = title; self.group = group; self.tier = tier; self.category = category
         self.template = template; self.note = note; self.deletesContents = deletesContents
-        self.requiresQuit = requiresQuit; self.hint = hint
+        self.requiresQuit = requiresQuit; self.hint = hint; self.kind = kind; self.simulator = simulator
     }
 
     /// 脱离分组单独出现时用的名字
@@ -59,7 +67,7 @@ public struct ScanItem: Identifiable, Hashable, Sendable, Codable {
     public let target: CleanupTarget
     public let path: String
     public let bytes: Int64
-    /// 对应的 App 正在运行
+    /// 对应的 App 正在运行，或者里面的东西正在被用
     public var inUse: Bool
     public let treadmill: Treadmill?
     /// 安全校验不放行的原因。扫描时就查好，界面不会让人勾选一个注定失败的项。
@@ -73,14 +81,15 @@ public struct ScanItem: Identifiable, Hashable, Sendable, Codable {
 
     public var id: String { target.id + "|" + path }
     public var canSelect: Bool { target.tier.selectable && !inUse && blocked == nil }
+    /// 只显示的大文件夹，单独量
+    public var isFolder: Bool { target.id.hasPrefix("folder:") }
     /// 清过多次、每次都长回来
     public var isTreadmill: Bool { (treadmill?.count ?? 0) >= Treadmill.threshold }
 
-    /// 缓存的扫描结果重新拿出来用时，App 是否在运行要按现在的算
-    public func refreshed() -> ScanItem {
-        guard let app = target.requiresQuit else { return self }
+    /// 缓存的扫描结果重新拿出来用时，是否在用要按现在的算
+    public func refreshed(_ usage: Usage) -> ScanItem {
         var copy = self
-        copy.inUse = Sizing.isRunning(bundleID: app)
+        if target.simulator == nil { copy.inUse = usage.isBusy(target, path: path) }
         return copy
     }
 }

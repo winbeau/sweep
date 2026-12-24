@@ -46,14 +46,15 @@ xattr -dr com.apple.quarantine /Applications/Sweep.app
 
 ## 怎么用
 
-点击菜单栏上的扫帚图标。项目分为四组：
+点击菜单栏上的扫帚图标。项目分为五组：
 
 | 分组 | 内容 | 默认 |
 |---|---|---|
-| **缓存** | uv、npm、pip、Homebrew、Cargo、Go、Gradle、Xcode、Chrome 的缓存，各个 Rust 项目的 `target/debug` | 选中，需要时会重新生成 |
+| **缓存** | uv、npm、pip、Homebrew、Cargo、Go、Gradle、Xcode、SwiftPM、pnpm、Electron、Chrome、飞书的缓存，Rust 和 Swift 项目的编译产物，应用更新残留 | 选中，需要时会重新生成；正在编译或使用的会锁住 |
+| **删除后要重新下载** | `node_modules`、Python 虚拟环境、Playwright 浏览器、Android 系统镜像、Xcode 没选用的模拟器镜像 | 不选 |
 | **删除后无法恢复** | 废纸篓、下载目录里的安装包、colima 和 Android 模拟器 | 不选，安装包逐个列出 |
 | **反复增长的缓存** | 已经清理过 3 次以上的缓存 | 不选，显示大约几天恢复原大小 |
-| **其他占用** | 微信、`~/Papers`、应用程序，以及受保护位置中的项目 | 仅显示；微信和 Papers 可以点进去看具体文件 |
+| **其他占用** | 微信、`~/Papers`、应用程序、超过 1 GB 的应用数据和隐藏文件夹，以及受保护位置中的项目 | 仅显示；微信和 Papers 可以点进去看具体文件 |
 
 清理前会再确认一次。文件会**直接删除，不会移到废纸篓**。
 
@@ -120,7 +121,7 @@ sweep whitelist               # 查看白名单
 ## 安全
 
 - **清理页只删登记过的位置。** 没有「黑名单之外都能删」的逻辑，路径必须正好是 [`Targets.swift`](Sources/SweepCore/Model/Targets.swift) 里登记的目录。
-- **保护目录不会被清理。** 文稿、桌面、图片、邮件、钥匙串、`Library/Application Support` 等，包括其中的子目录。文稿和桌面里的文件只有在文件页逐个勾选后，才会移到废纸篓。
+- **保护目录不会被清理。** 文稿、桌面、图片、邮件、钥匙串、`Library/Application Support` 等，包括其中的子目录；唯一的例外是 Claude 的虚拟机镜像。文稿和桌面里的文件只有在文件页逐个勾选后，才会移到废纸篓。
 - **移走重复文件前会核对。** 保留的那份不在了或被改过，就不动它的副本。
 - **不跟随符号链接，不进其它卷。** 指向 NAS 的链接不会被处理。
 - **删除前再次检查。** 扫描之后目录被替换或应用重新打开，都会停止。
@@ -154,7 +155,7 @@ git clone https://github.com/winbeau/sweep.git
 cd sweep
 swift build && swift test
 ./scripts/install.sh                 # 编译并装到 /Applications；加 --login 开机自启
-VERSION=0.3.1 ./scripts/release.sh   # 打 dist/*.dmg、*.zip 和 SHA256SUMS
+VERSION=0.3.2 ./scripts/release.sh   # 打 dist/*.dmg、*.zip 和 SHA256SUMS
 ```
 
 ## 目录结构

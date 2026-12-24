@@ -41,6 +41,7 @@ struct CleanPage: View {
             }
             return [
                 Section(id: "easy", title: Tier.reclaimable.title, groups: tier(.reclaimable)),
+                Section(id: "refetch", title: Tier.refetch.title, groups: tier(.refetch)),
                 Section(id: "once", title: Tier.oneTime.title, groups: tier(.oneTime)),
                 Section(id: "returning", title: "反复增长的缓存", groups: returning),
                 Section(id: "resident", title: Tier.resident.title, groups: groups.filter { $0.tier == .resident || locked($0) })
@@ -80,11 +81,14 @@ private struct GroupRow: View {
             path: group.isSingle ? item.path : nil,
             expanded: group.isSingle ? nil : $expanded,
             push: browse,
-            action: { if selectable { store.toggle(group) } else if let browse { browse() } else { store.reveal(item.path) } })
+            action: {
+                if selectable { store.toggle(group) } else if let browse { browse() }
+                else if group.isSingle { store.reveal(item.path) } else { withAnimation(.snappy(duration: 0.2)) { expanded.toggle() } }
+            })
         if expanded {
             ForEach(group.items) { item in
                 Row(mark: item.canSelect ? Mark(store.selection.contains(item.id)) : readOnly(item) ? .open : .locked,
-                    title: item.target.title, note: item.canSelect ? nil : note(item), bytes: item.bytes,
+                    title: item.target.title, note: item.canSelect ? item.target.note : note(item), bytes: item.bytes,
                     path: item.path, indent: 20,
                     action: { readOnly(item) ? store.reveal(item.path) : store.toggle(item) })
             }
@@ -92,7 +96,13 @@ private struct GroupRow: View {
     }
 
     private var groupNote: String {
-        let own = group.isSingle ? note(group.items[0]) : group.note
+        let busy = group.items.count(where: \.inUse)
+        if !group.isSingle, busy > 0, group.tier.selectable {
+            return group.items[0].target.requiresQuit != nil ? "\(busy) 个要先退出应用" : "\(busy) 个正在使用"
+        }
+        // 这几组的说明各条不同，写在展开后的每一行
+        let shared = group.tier.selectable && group.items[0].target.simulator == nil
+        let own = group.isSingle ? note(group.items[0]) : shared ? group.note : ""
         if own.isEmpty, group.id == "Rust 编译产物", group.bytes > 20_000_000_000 { return "关闭增量编译可减小体积" }
         return own.isEmpty ? store.groupNotes[group.title] ?? "" : own
     }
@@ -109,8 +119,8 @@ private struct GroupRow: View {
     private func readOnly(_ item: ScanItem) -> Bool { item.target.tier == .resident || item.blocked != nil }
 
     private func note(_ item: ScanItem) -> String {
-        if item.blocked != nil { return "需要在访达中手动删除" }
-        if item.inUse { return "退出应用后可清理" }
+        if let reason = item.blocked { return reason.hasPrefix("已加入白名单") ? "已加入白名单" : "需要在访达中手动删除" }
+        if item.inUse { return item.target.requiresQuit != nil ? "退出应用后可清理" : "正在使用" }
         if item.isTreadmill, let t = item.treadmill {
             return "已清理 \(t.count) 次，约 \(max(1, Int(t.intervalDays.rounded()))) 天恢复原大小"
         }

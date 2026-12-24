@@ -34,6 +34,18 @@ public enum Targets {
               template: "~/.gradle", note: "", deletesContents: false),
         .init(id: "cargo-registry", title: "Cargo 下载缓存", tier: .reclaimable, category: "开发工具",
               template: "~/.cargo/registry", note: "", deletesContents: false),
+        .init(id: "swiftpm-cache", title: "SwiftPM 缓存", tier: .reclaimable, category: "开发工具",
+              template: "~/Library/Caches/org.swift.swiftpm", note: ""),
+        .init(id: "pnpm-cache", title: "pnpm 缓存", tier: .reclaimable, category: "开发工具",
+              template: "~/Library/Caches/pnpm", note: ""),
+        .init(id: "electron-cache", title: "Electron 下载缓存", tier: .reclaimable, category: "开发工具",
+              template: "~/Library/Caches/electron", note: ""),
+        .init(id: "lark-cache", title: "飞书缓存", tier: .reclaimable, category: "应用",
+              template: "~/Library/Caches/LarkShell", note: "不含聊天记录", requiresQuit: "com.electron.lark"),
+
+        // ── 要重新下载 ────────────────────────────────────────────────
+        .init(id: "playwright", title: "Playwright 浏览器", tier: .refetch, category: "开发工具",
+              template: "~/Library/Caches/ms-playwright", note: ""),
 
         // ── 一次性 ────────────────────────────────────────────────────
         // 这两个会重新生成，但里面的数据不会回来，所以不算缓存
@@ -55,43 +67,6 @@ public enum Targets {
               template: "/Applications", note: "", deletesContents: false)
     ]
 
-    /// 动态发现：各个 Rust 项目的 target/debug，一次编译就能吃掉几十 GB。
-    /// 逐层并行列目录，跳过隐藏目录、node_modules，也不钻进 target 里面。
-    public static func rustDebugTargets(root: String = "~/Developer", maxDepth: Int = 4) -> [CleanupTarget] {
-        var level = [Paths.expand(root)]
-        var found: [String] = []
-        for _ in 0...maxDepth where !level.isEmpty {
-            let current = level
-            var next = [[String]](repeating: [], count: current.count)
-            next.withUnsafeMutableBufferPointer { out in
-                let slots = Slots(out)
-                DispatchQueue.concurrentPerform(iterations: current.count) { i in
-                    slots.base[i] = subdirectories(current[i])
-                }
-            }
-            level = []
-            for (i, names) in next.enumerated() {
-                for name in names {
-                    let path = current[i] + "/" + name
-                    if name == "target" {
-                        if isDirectory(path + "/debug") { found.append(path + "/debug") }
-                    } else if name != "node_modules" {
-                        level.append(path)
-                    }
-                }
-            }
-        }
-        return found.sorted().map { path in
-            CleanupTarget(
-                id: "rust-debug:" + path,
-                title: projectName(path),
-                tier: .reclaimable, category: "Rust", template: path,
-                note: "",
-                hint: "在 Cargo 的 dev profile 中设置 incremental = false 可减小体积",
-                group: "Rust 编译产物")
-        }
-    }
-
     /// 下载目录里的安装包，一个文件一条。只认这些后缀，目录里的其它东西一概不碰。
     static let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "xip", "iso", "zip"]
 
@@ -109,37 +84,9 @@ public enum Targets {
         }
     }
 
-    /// …/myapp/src-tauri/target/debug → myapp/src-tauri
-    private static func projectName(_ debugDir: String) -> String {
-        let parts = debugDir.split(separator: "/").dropLast(2).map(String.init)
-        guard let last = parts.last else { return debugDir }
-        let generic: Set<String> = ["src-tauri", "rust", "core", "backend", "native", "crates"]
-        return generic.contains(last) && parts.count > 1 ? parts[parts.count - 2] + "/" + last : last
-    }
-
-    private static func subdirectories(_ dir: String) -> [String] {
-        guard let d = opendir(dir) else { return [] }
-        defer { closedir(d) }
-        var out: [String] = []
-        while let e = readdir(d) {
-            guard e.pointee.d_type == UInt8(DT_DIR), e.pointee.d_name.0 != 46 /* . */ else { continue }
-            out.append(withUnsafePointer(to: &e.pointee.d_name) {
-                $0.withMemoryRebound(to: CChar.self, capacity: Int(e.pointee.d_namlen) + 1) { String(cString: $0) }
-            })
-        }
-        return out
-    }
-
     private static func mode(_ path: String) -> mode_t {
         var st = stat()
         return lstat(path, &st) == 0 ? st.st_mode & S_IFMT : 0
     }
-    private static func isDirectory(_ path: String) -> Bool { mode(path) == S_IFDIR }
     private static func isRegularFile(_ path: String) -> Bool { mode(path) == S_IFREG }
-}
-
-/// concurrentPerform 的每个下标各写各的格子
-private struct Slots: @unchecked Sendable {
-    let base: UnsafeMutableBufferPointer<[String]>
-    init(_ base: UnsafeMutableBufferPointer<[String]>) { self.base = base }
 }

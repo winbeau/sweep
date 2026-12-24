@@ -49,9 +49,11 @@ public enum Cleaner {
 
     /// 返回失败原因；nil 表示成功
     private static func remove(_ item: ScanItem, dryRun: Bool, toTrash: Bool) -> String? {
+        if let uuid = item.target.simulator { return Simulators.delete(uuid, dryRun: dryRun) }
         // 扫描之后情况可能变了，动手前重新校验
         if let err = Safety.validate(path: item.path, target: item.target) { return err.description }
-        if let app = item.target.requiresQuit, Sizing.isRunning(bundleID: app) { return "应用正在运行" }
+        if let kind = item.target.kind, !kind.isGenuine(item.path) { return "不是工具生成的文件夹" }
+        if Usage.now().isBusy(item.target, path: item.path) { return item.target.requiresQuit != nil ? "应用正在运行" : "正在使用" }
         if dryRun { return nil }
 
         let fm = FileManager.default

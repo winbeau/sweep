@@ -34,7 +34,7 @@
   <section class="chapter pitch" data-show="clean">
     <h1 data-i18n="title">清掉 Mac 上的缓存、安装包和重复文件</h1>
     <p data-i18n="lede">Sweep 是菜单栏应用。点开能看到什么在占空间，勾选后清理。缓存已经勾好，你自己的文件要手动勾。</p>
-    <p class="cta"><a class="btn" href="https://github.com/winbeau/sweep/releases/latest"><span data-i18n="download">下载 Sweep</span> <span id="version">0.3.1</span></a>
+    <p class="cta"><a class="btn" href="https://github.com/winbeau/sweep/releases/latest"><span data-i18n="download">下载 Sweep</span> <span id="version">0.3.2</span></a>
       <span data-i18n="need">3.3 MB，需要 macOS 14 或更高版本</span></p>
     <div class="finder" id="finder" lang="zh-CN" role="img" aria-label="「下载」文件夹窗口，在面板里清理后文件会消失">
       <div class="titlebar"><i></i><i></i><i></i><b>下载</b></div>
@@ -50,7 +50,8 @@
     <h2 data-i18n="c1">会删什么，还能不能找回</h2>
     <table>
       <tbody>
-        <tr><th scope="row" data-i18n="t1">uv、npm、Homebrew、Xcode、Rust、Chrome 的缓存</th><td data-i18n="t1d">默认勾选。直接删除，下次用到时重新生成。</td></tr>
+        <tr><th scope="row" data-i18n="t1">uv、npm、Homebrew、Chrome 的缓存，Xcode、Rust、Swift 的编译产物</th><td data-i18n="t1d">默认勾选。直接删除，下次用到时重新生成。正在编译的项目会锁住。</td></tr>
+        <tr><th scope="row" data-i18n="t5">node_modules、Python 虚拟环境、模拟器和 Android 系统镜像</th><td data-i18n="t5d">要手动勾。直接删除，再用时要重新下载或安装。</td></tr>
         <tr><th scope="row" data-i18n="t2">废纸篓、安装包、Android 模拟器</th><td data-i18n="t2d">要手动勾。删除后找不回来，所以安装包会逐个列出。</td></tr>
         <tr><th scope="row" data-i18n="t3">微信里的图片、视频和文件</th><td data-i18n="t3d">要手动勾。先放进隔离区，30 天内都能还原。</td></tr>
         <tr><th scope="row" data-i18n="t4">文稿、桌面和下载里的办公文档</th><td data-i18n="t4d">要手动勾。移到废纸篓。</td></tr>

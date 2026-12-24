@@ -79,6 +79,8 @@ final class Store {
     /// 清理动过、还没重新量的路径
     @ObservationIgnored private var touched = Set<String>()
     @ObservationIgnored private var recordNow = false
+    @ObservationIgnored private var measuringFolders = false
+    @ObservationIgnored private var foldersAt: Date?
 
     @ObservationIgnored private var timer: DispatchSourceTimer?
     @ObservationIgnored private var userTouchedSelection = false
@@ -97,7 +99,8 @@ final class Store {
         // 沿用上次的结果，免得标签页过一会才冒出来
         wechatAccess = defaults.string(forKey: "sweepWeChatAccess").flatMap(WeChatAccess.init) ?? .missing
         if let last = Scanner.loadLast() {
-            apply(items: last.items.map { $0.refreshed() }, wechat: last.wechat, date: last.date,
+            let usage = Usage.now()
+            apply(items: last.items.map { $0.refreshed(usage) }, wechat: last.wechat, date: last.date,
                   free: Sizing.freeBytes(), total: Sizing.totalBytes())
         }
         armTimer()
@@ -145,10 +148,38 @@ final class Store {
     func panelDidShow() {
         guard !isDemo else { return }
         (browser ?? (page == .files ? documents : nil))?.refreshIfStale(self)
-        let fresh = items.map { $0.refreshed() }
-        if fresh != items { items = fresh; regroup() }
+        refreshUsage()
         loadSide()
         if lastScan.map({ Date().timeIntervalSince($0) > 60 }) ?? true { refresh(incremental: true) }
+    }
+
+    /// 大文件夹在其他结果出来之后慢慢量，量完再补上
+    private func measureFolders() {
+        guard !measuringFolders else { return }
+        measuringFolders = true
+        Task {
+            let folders = await Scanner.folders()
+            measuringFolders = false
+            foldersAt = .now
+            items = items.filter { !$0.isFolder } + folders
+            regroup()
+            if let date = lastScan {
+                let last = LastScan(date: date, items: items, wechat: wechat)
+                Task.detached(priority: .utility) { Scanner.saveLast(last) }
+            }
+        }
+    }
+
+    /// 有没有正在用，过一会就会变，每次打开都重新看
+    private func refreshUsage() {
+        let old = items
+        Task {
+            let fresh = await Task.detached(priority: .userInitiated) {
+                let usage = Usage.now()
+                return old.map { $0.refreshed(usage) }
+            }.value
+            if items == old, fresh != old { items = fresh; regroup() }
+        }
     }
 
     func rescan() {
@@ -179,16 +210,18 @@ final class Store {
             }
             self.touched.subtract(touched)
             let now = Date()
-            apply(items: items, wechat: wechat, date: now, free: free, total: total)
+            let everything = items + self.items.filter(\.isFolder)
+            apply(items: everything, wechat: wechat, date: now, free: free, total: total)
             // 平时半小时记一次；清理过就立刻记
             let interval: TimeInterval = recordNow ? 0 : 1800
             recordNow = false
             Task.detached(priority: .utility) {
-                Scanner.saveLast(LastScan(date: now, items: items, wechat: wechat))
-                SweepIndex.record(items: items, wechat: wechat, free: free, total: total, minInterval: interval)
+                Scanner.saveLast(LastScan(date: now, items: everything, wechat: wechat))
+                SweepIndex.record(items: everything, wechat: wechat, free: free, total: total, minInterval: interval)
             }
             loadSide()
             updateGroupNotes()
+            if !incremental || foldersAt == nil { measureFolders() }
             if rescanQueued { rescanQueued = false; refresh(incremental: false) }
             // 看过「文件」页的人多半还会看（也已经给过权限），先在后台读好
             if background, UserDefaults.standard.bool(forKey: Self.readsDocuments), documents.report == nil {

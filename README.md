@@ -46,14 +46,15 @@ Requires macOS 14 or later, on Apple silicon or Intel. The Liquid Glass interfac
 
 ## Usage
 
-Click the broom in the menu bar. Items are in four groups:
+Click the broom in the menu bar. Items are in five groups:
 
 | Group | What's in it | Default |
 |---|---|---|
-| **缓存** · Caches | Caches from uv, npm, pip, Homebrew, Cargo, Go, Gradle, Xcode and Chrome, plus `target/debug` of each Rust project | Ticked; rebuilt when needed |
+| **缓存** · Caches | Caches from uv, npm, pip, Homebrew, Cargo, Go, Gradle, Xcode, SwiftPM, pnpm, Electron, Chrome and Lark, build output of Rust and Swift projects, leftover app updates | Ticked; rebuilt when needed. Anything being built or used is locked |
+| **删除后要重新下载** · Needs a re-download | `node_modules`, Python virtual environments, Playwright browsers, Android system images, simulator runtimes Xcode isn't using | Unticked |
 | **删除后无法恢复** · Not recoverable | Trash, installers in Downloads, colima, Android emulators | Unticked; installers are listed one by one |
 | **反复增长的缓存** · Keeps growing | Caches you have already cleaned three or more times | Unticked; shows how many days they take to reach full size again |
-| **其他占用** · Other | WeChat files, `~/Papers`, installed apps, anything in a protected location | Display only; WeChat and Papers open a file list |
+| **其他占用** · Other | WeChat files, `~/Papers`, installed apps, app data and hidden folders over 1 GB, anything in a protected location | Display only; WeChat and Papers open a file list |
 
 Sweep asks for confirmation first. Files are **deleted permanently and skip the Trash**.
 
@@ -120,7 +121,7 @@ sweep whitelist               # show the whitelist
 ## Safety
 
 - **Only registered locations.** There is no "anything not blacklisted" rule. A path must be one of the directories in [`Targets.swift`](Sources/SweepCore/Model/Targets.swift).
-- **Protected folders are refused outright,** subfolders included: Documents, Desktop, Pictures, Mail, Keychains, `Library/Application Support` and more. Files in Documents and Desktop only move to the Trash when you tick them in the Files tab.
+- **Protected folders are refused outright,** subfolders included: Documents, Desktop, Pictures, Mail, Keychains, `Library/Application Support` and more. The one exception is Claude's virtual machine image. Files in Documents and Desktop only move to the Trash when you tick them in the Files tab.
 - **Duplicates are checked again before moving.** If the copy to keep is gone or has changed, the others stay put.
 - **No symlinks, no other volumes.** A link to your NAS is never followed.
 - **Checked again right before deleting.** If a folder was swapped or an app reopened since the scan, it stops.
@@ -154,7 +155,7 @@ git clone https://github.com/winbeau/sweep.git
 cd sweep
 swift build && swift test
 ./scripts/install.sh                 # build and install to /Applications; --login to launch at login
-VERSION=0.3.1 ./scripts/release.sh   # dist/*.dmg, *.zip and SHA256SUMS
+VERSION=0.3.2 ./scripts/release.sh   # dist/*.dmg, *.zip and SHA256SUMS
 ```
 
 ## Project layout
