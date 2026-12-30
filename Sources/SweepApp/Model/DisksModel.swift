@@ -28,7 +28,9 @@ struct DiskServices: Sendable {
     /// 返回没能退出的
     var quit: @Sendable ([String]) -> [String] = { AppQuit.quit($0) }
     var reopen: @MainActor @Sendable ([String]) -> Void = { AppQuit.reopen($0) }
-    var eject: @Sendable (ExternalDisk) -> String? = { DiskEject.eject($0) }
+    var eject: @Sendable (ExternalDisk) -> String? = { disk in
+        ExternalMounts.whileLeaving(Set(disk.volumes.compactMap(\.uuid))) { DiskEject.eject(disk) }
+    }
     var plan: @Sendable (_ disk: String, _ search: Bool) -> FormatPlan? = {
         DiskFormatter.plan($0, pinned: Set(ExternalMounts.entries().map(\.volume)),
                            documents: UserDefaults.standard.bool(forKey: Store.readsDocuments), search: $1)
@@ -202,7 +204,7 @@ final class DisksModel {
             disks = found ?? disks ?? []
             moved = rows.sorted { $0.item.bytes > $1.item.bytes }
             self.kept = kept
-            pinned = Set(ExternalMounts.entries().map(\.volume))
+            pinned = ExternalMounts.wholeVolumes()
             returning.formIntersection(rows.filter(\.canReturn).map(\.id))
             if isRelevant != wasShown { wasShown = isRelevant; UserDefaults.standard.set(wasShown, forKey: Self.shownKey) }
             if !isRelevant, store?.page == .disks { store?.page = .clean; screen = nil }

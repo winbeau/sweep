@@ -321,6 +321,7 @@ ExFAT 的名称最多 11 个字 = ExFAT names can have at most 11 characters
 读不出搬走项目的记录，不知道会丢失什么 = Can't read the list of moved items, so there's no telling what would be lost
 有内容搬到一半，还没收尾 = A move is still unfinished
 {} 项搬来的内容只在这块盘上，格式化后会丢失。先搬回电脑。 = {1} moved items exist only on this drive and would be lost. Move them back first.
+有应用正在读上面的文件，退出后再试 = An app is reading files on it. Quit the app and try again
 有应用的数据放在这块盘上，格式化后会丢失。 = An app keeps its data on this drive. It would be lost.
 电脑上还有 {} 个链接指向这块盘，格式化后内容会丢失。 = {1} links on this Mac point to this drive. Their content would be lost.
 磁盘信息不完整，不能格式化 = Can't format: the disk information is incomplete

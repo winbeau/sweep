@@ -133,13 +133,63 @@ final class CleanFlowTests: XCTestCase {
         let good = "11111111-2222-4333-8444-555555555555"
         try put("Library/Application Support/Sweep/mounts.json", """
         [{"volume": "\(good)", "path": "~/a/b"}, {"volume": "disk1", "path": "~/a"},
-         {"volume": "\(good)", "path": "/etc"}, {"volume": "\(good)", "path": "~/../x"}]
+         {"volume": "\(good)", "path": "/etc"}, {"volume": "\(good)", "path": "~/../x"},
+         {"volume": "\(good)", "image": "../x", "path": "~/c"}, {"volume": "\(good)", "image": "a/x.dmg", "path": "~/c"}]
         """)
-        XCTAssertEqual(ExternalMounts.entries(), [.init(volume: good, path: "~/a/b")])
+        XCTAssertEqual(ExternalMounts.entries(), [.init(volume: good, path: "~/a/b"), .init(volume: good, image: "a/x.dmg", path: "~/c")])
+        XCTAssertEqual(ExternalMounts.wholeVolumes(), [good])
         XCTAssertEqual(ExternalMounts.step(current: nil, wanted: "/w"), .nothing, "硬盘不在")
         XCTAssertEqual(ExternalMounts.step(current: "/w", wanted: "/w"), .nothing)
         XCTAssertEqual(ExternalMounts.step(current: "", wanted: "/w"), .mount)
         XCTAssertEqual(ExternalMounts.step(current: "/Volumes/X", wanted: "/w"), .move)
+    }
+
+    /// 放在硬盘上的映像：接得上、重复调用没有副作用、推出前放得开。用临时目录所在的卷当硬盘
+    func testImageIsAttachedAndReleased() throws {
+        func run(_ tool: String, _ args: [String]) throws -> Data {
+            let p = Process(), out = Pipe()
+            p.executableURL = URL(fileURLWithPath: tool); p.arguments = args; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+            try p.run()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            return data
+        }
+        var fs = statfs()
+        let real = String(cString: realpath(Paths.home, nil))
+        XCTAssertEqual(statfs(real, &fs), 0)
+        let root = withUnsafeBytes(of: fs.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let info = try PropertyListSerialization.propertyList(from: run("/usr/sbin/diskutil", ["info", "-plist", root]), format: nil) as? [String: Any]
+        let volume = try XCTUnwrap(info?["VolumeUUID"] as? String)
+        let image = real + "/old.sparsebundle", there = Paths.home + "/app/old"
+        try fm.createDirectory(atPath: Paths.home + "/app", withIntermediateDirectories: true)
+        _ = try run("/usr/bin/hdiutil", ["create", "-quiet", "-size", "20m", "-type", "SPARSEBUNDLE", "-fs", "APFS", "-volname", "SweepTest", image])
+        // 数据卷上的路径从卷的根开始算
+        let inside = String((root == "/System/Volumes/Data" ? image : String(image.dropFirst(root == "/" ? 0 : root.count))).dropFirst())
+        try put("Library/Application Support/Sweep/mounts.json", #"[{"volume": "\#(volume)", "image": "\#(inside)", "path": "~/app/old"}]"#)
+        let entry = try XCTUnwrap(ExternalMounts.entries().first)
+        defer { _ = try? run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", there]) }
+
+        ExternalMounts.attach(entry)
+        XCTAssertTrue(ExternalMounts.isMounted(there), "接上了")
+        try Data("旧文件".utf8).write(to: URL(fileURLWithPath: there + "/a"))
+        ExternalMounts.attach(entry)
+        XCTAssertEqual(ExternalMounts.release(["别的盘"]), nil); XCTAssertTrue(ExternalMounts.isMounted(there), "只放开要推出的那块盘上的")
+        let busy = FileHandle(forReadingAtPath: there + "/a")
+        XCTAssertNotNil(ExternalMounts.release([volume]), "有程序在读就不放开"); XCTAssertTrue(ExternalMounts.isMounted(there))
+        try busy?.close()
+        XCTAssertNil(ExternalMounts.release([volume])); XCTAssertFalse(ExternalMounts.isMounted(there))
+        ExternalMounts.attach(entry)
+        XCTAssertEqual(try String(contentsOfFile: there + "/a", encoding: .utf8), "旧文件", "再接上内容还在")
+
+        let problem = ExternalMounts.whileLeaving([volume]) {
+            ExternalMounts.attachAll()   // 放开时系统发来的通知
+            usleep(400_000)
+            return ExternalMounts.isMounted(there) ? "又接回去了" : "没推成"
+        }
+        XCTAssertEqual(problem, "没推成", "推出期间不接")
+        for _ in 0..<50 where !ExternalMounts.isMounted(there) { usleep(100_000) }
+        XCTAssertTrue(ExternalMounts.isMounted(there), "没推成就接回来")
+        XCTAssertNil(ExternalMounts.release([volume]))
     }
 
     /// 右键菜单：设置、语言、退出都在；换语言立刻生效并记住
