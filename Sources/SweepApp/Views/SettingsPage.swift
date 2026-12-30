@@ -8,21 +8,31 @@ struct SettingsPage: View {
     @FocusState private var focus: Field?
 
     var body: some View {
-        TitleBar(title: "设置") { store.showSettings = false }
+        TitleBar(title: L("设置")) { store.showSettings = false }
         VStack(spacing: 0) {
-            line("每天自动扫描", "只扫描，不删除") {
+            line(L("每天自动扫描"), L("只扫描，不删除")) {
                 DatePicker("", selection: schedule, displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
             }
             divider
-            line("自动清空隔离区", store.quarantineDays > 0 ? "满 \(store.quarantineDays) 天后永久删除" : "只能在微信页手动删除") {
+            line(L("自动清空隔离区"), store.quarantineDays > 0 ? L("满 \(store.quarantineDays) 天后永久删除") : L("只能在微信页手动删除")) {
                 Picker("", selection: Binding(get: { store.quarantineDays }, set: store.setQuarantineDays)) {
-                    ForEach(Array(Set([7, 30, 90, store.quarantineDays])).filter { $0 > 0 }.sorted(), id: \.self) { Text("\($0) 天").tag($0) }
-                    Text("从不").tag(0)
+                    ForEach(Array(Set([7, 30, 90, store.quarantineDays])).filter { $0 > 0 }.sorted(), id: \.self) { Text(L("\($0) 天")).tag($0) }
+                    Text(L("从不")).tag(0)
                 }
-                .labelsHidden().fixedSize().accessibilityLabel("自动清空隔离区")
+                .labelsHidden().fixedSize().accessibilityLabel(L("自动清空隔离区"))
             }
             divider
-            line("登录时打开", nil) {
+            line(L("留在 Mac 的文件夹"), store.disks.keepProblem.isEmpty ? (store.disks.kept.isEmpty ? L("没有设置") : L("已选 \(store.disks.kept.count) 个，不会搬到硬盘"))
+                : store.disks.keepProblem) {
+                Button(L("选择…")) { store.disks.openKeep() }.buttonStyle(InlineButtonStyle())
+            }
+            divider
+            line(L("自动搬到硬盘"), L("每次后台扫描后，把建议搬的搬走并留链接")) {
+                Toggle("", isOn: Binding(get: { store.disks.autoMove }, set: store.disks.setAutoMove))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            divider
+            line(L("登录时打开"), nil) {
                 Toggle("", isOn: Binding(get: { store.launchAtLogin }, set: store.setLaunchAtLogin))
                     .labelsHidden().toggleStyle(.switch)
             }
@@ -30,10 +40,10 @@ struct SettingsPage: View {
         .padding(.vertical, 6)
         .readableGlass()
         model
-        ActionRow(title: "Sweep", detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "开发版") {
-            Button { store.quit() } label: { Text("退出").padding(.horizontal, 20) }
+        ActionRow(title: "Sweep", detail: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? L("开发版")) {
+            Button { store.quit() } label: { Text(L("退出")).padding(.horizontal, 20) }
                 .buttonStyle(GlassButtonStyle())
-                .help("退出 Sweep（⌘Q）")
+                .help(L("退出 Sweep（⌘Q）"))
         }
     }
 
@@ -43,26 +53,26 @@ struct SettingsPage: View {
 
     private var model: some View {
         VStack(spacing: 0) {
-            field("接口地址") {
+            field(L("接口地址")) {
                 TextField("", text: $draft.baseURL, prompt: Text(AIConfig.defaultBase)).focused($focus, equals: .address)
             }
-            field("密钥") {
-                SecureField("", text: $draft.apiKey, prompt: Text("本机模型可不填")).focused($focus, equals: .key)
+            field(L("密钥")) {
+                SecureField("", text: $draft.apiKey, prompt: Text(L("本机模型可不填"))).focused($focus, equals: .key)
             }
-            field("模型") {
+            field(L("模型")) {
                 ComboBox(text: $draft.model, items: store.models, placeholder: AIConfig.defaultModel) { store.saveModel(draft) }
             }
             HStack {
-                Text(hint ?? (draft.cleaned != store.config ? "尚未保存" : store.modelStatus.isEmpty ? "用来细化文件建议" : store.modelStatus))
+                Text(hint ?? (draft.cleaned != store.config ? L("尚未保存") : store.modelStatus.isEmpty ? L("用来细化文件建议") : L(store.modelStatus)))
                     .font(.system(size: 11)).foregroundStyle(hint == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
-                    .lineLimit(1).help(store.modelStatus)
+                    .lineLimit(1).help(L(store.modelStatus))
                 Spacer()
                 if store.connecting { ProgressView().controlSize(.small) }
-                Button("保存", action: save).buttonStyle(InlineButtonStyle()).help("保存并获取模型列表")
+                Button(L("保存"), action: save).buttonStyle(InlineButtonStyle()).help(L("保存并获取模型列表"))
             }
             .padding(.horizontal, PanelMetrics.inset).frame(height: 40)
             divider
-            line("发送文件名", "连同大小和日期，发送到 \(draft.host)") {
+            line(L("发送文件名"), L("连同大小和日期，发送到 \(draft.host)")) {
                 Toggle("", isOn: Binding(get: { store.sharesNames == true }, set: store.setSharesNames))
                     .labelsHidden().toggleStyle(.switch)
             }
@@ -81,7 +91,7 @@ struct SettingsPage: View {
 
     /// 缺什么就说缺什么，不把按钮变灰
     private func save() {
-        guard draft.isUsable else { hint = "请先填写密钥"; focus = .key; return }
+        guard draft.isUsable else { hint = L("请先填写密钥"); focus = .key; return }
         draft = draft.cleaned
         store.saveAndFetchModels(draft)
     }
@@ -101,7 +111,7 @@ struct SettingsPage: View {
         HStack {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 13))
-                if let note { Text(note).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                if let note { Text(L(note)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
             control()
@@ -141,7 +151,7 @@ private struct ComboBox: NSViewRepresentable {
         box.action = #selector(Coordinator.entered)
         box.setContentHuggingPriority(.defaultLow, for: .horizontal)
         box.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        box.setAccessibilityLabel("模型")
+        box.setAccessibilityLabel(L("模型"))
         return box
     }
 

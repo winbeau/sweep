@@ -27,6 +27,12 @@ public enum Sizing {
         return Int64(st.st_blocks) * 512
     }
 
+    /// 是真的文件夹；换成链接的、不在了的都不算
+    public static func isRealFolder(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && st.st_mode & S_IFMT == S_IFDIR
+    }
+
     /// 该 App 是否在运行
     public static func isRunning(bundleID: String) -> Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty

@@ -1,4 +1,5 @@
 import AppKit
+import SweepCore
 import SwiftUI
 
 final class SweepPanel: NSPanel {
@@ -19,7 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var warming = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Language.isEnglish = Language.chosen.resolvesToEnglish
         NSApp.mainMenu = Self.editMenu()
+        if !Demo.isOn { ExternalMounts.start(); store.disks.start() }
+        store.disks.presentPanel = { [weak self] in self?.show() }
         // 截图时不放图标，免得菜单栏上多出一把扫帚
         if !isPinned { statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
         if let button = statusItem?.button {
@@ -28,8 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             button.isBordered = false
             button.target = self
             button.action = #selector(toggle)
-            button.sendAction(on: [.leftMouseUp])
-            button.setAccessibilityLabel("Sweep 磁盘清理")
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.setAccessibilityLabel(L("Sweep 磁盘清理"))
             let icon = StatusItemView(frame: button.bounds)
             icon.autoresizingMask = [.width, .height]
             button.addSubview(icon)
@@ -43,15 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// 菜单本身看不见，但没有它，输入框里的 ⌘V、⌘C 不起作用
     private static func editMenu() -> NSMenu {
-        let edit = NSMenu(title: "编辑")
-        edit.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let edit = NSMenu(title: L("编辑"))
+        edit.addItem(withTitle: L("撤销"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: L("剪切"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: L("拷贝"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: L("粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let main = NSMenu()
         main.addItem(withTitle: "", action: nil, keyEquivalent: "")
-        main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
+        main.addItem(withTitle: L("编辑"), action: nil, keyEquivalent: "").submenu = edit
         return main
     }
 
@@ -99,7 +103,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.ignoresMouseEvents = false
     }
 
+    // MARK: 右键菜单
+
+    func contextMenu() -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, key: String = "", to m: NSMenu) -> NSMenuItem {
+            let item = m.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.target = self
+            return item
+        }
+        _ = add(L("打开 Sweep"), #selector(openPanel), to: menu)
+        _ = add(L("设置…"), #selector(openSettings), key: ",", to: menu)
+        menu.addItem(.separator())
+        let languages = NSMenu()
+        for (language, title) in [(Language.chinese, "中文"), (.english, "English"), (.system, L("跟随系统"))] {
+            let item = add(title, #selector(pickLanguage), to: languages)
+            item.representedObject = language.rawValue
+            item.state = store.language == language ? .on : .off
+        }
+        menu.addItem(withTitle: L("语言"), action: nil, keyEquivalent: "").submenu = languages
+        menu.addItem(.separator())
+        _ = add(L("退出 Sweep"), #selector(quit), key: "q", to: menu)
+        return menu
+    }
+
+    @objc private func openPanel() { if panel?.isVisible != true || warming { show() } }
+
+    @objc private func openSettings() {
+        openPanel()
+        store.browser = nil
+        store.showSettings = true   // 打开面板会先回到首页，所以放在后面
+    }
+
+    @objc private func pickLanguage(_ item: NSMenuItem) {
+        guard let language = (item.representedObject as? String).flatMap(Language.init) else { return }
+        store.setLanguage(language)
+        NSApplication.shared.mainMenu = Self.editMenu()
+        statusItem?.button?.setAccessibilityLabel(L("Sweep 磁盘清理"))
+    }
+
+    @objc private func quit() { store.quit() }
+
     @objc private func toggle() {
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp || event.modifierFlags.contains(.control), let button = statusItem?.button {
+            hide()
+            contextMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY + 6), in: button)
+            return
+        }
         if panel?.isVisible == true, !warming { hide(); return }
         // 点图标时面板先因失焦关掉，紧接着的这次点击不该把它又打开
         guard Date().timeIntervalSince(hiddenAt) > 0.25 else { return }
@@ -144,7 +194,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else if store.cleanState == .confirming { store.cancelClean() }
         else if store.showSettings { store.showSettings = false }
         else if store.browser != nil { store.browser = nil }
+        else if store.page == .disks, store.disks.back() {}
         else { hide() }
+    }
+
+    /// 正在搬文件时先停下、收拾好再退出
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !Demo.isOn, store.disks.isBusy else { return .terminateNow }
+        Task { await store.disks.stop(); NSApp.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
     private func hide() {

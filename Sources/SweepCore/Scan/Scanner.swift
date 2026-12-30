@@ -40,13 +40,17 @@ public enum Scanner {
         let history = History.treadmillIndex()
         let usage = Usage.now()
         var items = zip(list, zip(paths, sizes)).map { target, measured in
-            let (path, bytes) = measured
+            let path = measured.0
+            var bytes = measured.1
+            // 只有一部分能删的，大小和校验都只看那一部分
+            let parts = ClaudeVM.files(of: target)
+            if let parts { bytes = Sizing.bytes(of: parts).reduce(0, +) }
             let checks = bytes > 0 && target.tier.selectable
             return ScanItem(
                 target: target, path: path, bytes: bytes,
                 inUse: bytes > 0 && usage.isBusy(target, path: path),
                 treadmill: history[target.id],
-                blocked: checks ? Safety.validate(path: path, target: target)?.description : nil)
+                blocked: checks ? (parts ?? [path]).lazy.compactMap { Safety.validate(path: $0, target: target) }.first?.description : nil)
         }
         items += simulators.value.map { ScanItem(target: Simulators.target($0), path: $0.path, bytes: $0.bytes, inUse: $0.booted) }
         return items.sorted { a, b in
@@ -60,10 +64,11 @@ public enum Scanner {
     // MARK: 上次结果
 
     /// 写一份到磁盘：下次启动立刻有内容可看，不用等扫描
-    public static func saveLast(_ scan: LastScan) {
+    public static func saveLast(_ scan: LastScan, home: String = Paths.home) {
         guard let data = try? JSONEncoder().encode(scan) else { return }
-        try? FileManager.default.createDirectory(atPath: Paths.support, withIntermediateDirectories: true)
-        try? data.write(to: URL(fileURLWithPath: Paths.lastScanFile), options: .atomic)
+        let folder = Paths.support(in: home)
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try? data.write(to: URL(fileURLWithPath: folder + "/last-scan.json"), options: .atomic)
     }
 
     public static func loadLast() -> LastScan? {
@@ -83,7 +88,7 @@ public struct LastScan: Codable, Sendable {
 }
 
 /// 先在后台算着，用到时再等
-private final class Later<T: Sendable>: @unchecked Sendable {
+final class Later<T: Sendable>: @unchecked Sendable {
     private let done = DispatchSemaphore(value: 0)
     private var result: T?
 

@@ -175,9 +175,9 @@ public enum Paths {
         if let fake = homeOverride, p == "/Applications" { return fake + p }   // 测试也不读真实的应用程序文件夹
         return p
     }
-    public static var support: String {
-        home + "/Library/Application Support/Sweep"
-    }
+    public static var support: String { support(in: home) }
+    /// 后台任务用它写回自己那个家目录，不在写的时候现查
+    public static func support(in home: String) -> String { home + "/Library/Application Support/Sweep" }
     public static var historyFile: String {
         support + "/history.jsonl"
     }

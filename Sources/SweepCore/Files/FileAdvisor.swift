@@ -83,7 +83,9 @@ public enum FileAdvisor {
 
     /// 只发文件名、大小、日期和大致位置，不发完整路径和内容。每批回来就回调一次。
     public static func refine(_ report: FileReport, onBatch: @escaping @Sendable ([String: FileAdvice]) async -> Void) async {
-        let cache = AdviceCache.load()
+        let saved = AdviceCache.load()
+        // 换过语言的，以前用另一种语言写的理由重新问
+        let cache = Language.isEnglish ? saved.filter { !Translator.hasChinese($0.value.reason) } : saved
         let cached = report.entries.compactMap { e in cache[key(e)].map { (e.path, $0) } }
         let duplicates = Set(report.duplicates.joined())
         if !cached.isEmpty {
@@ -104,7 +106,7 @@ public enum FileAdvisor {
                 if let b = waiting.next() { tasks.addTask { await ask(b) } }
             }
         }
-        if !fresh.isEmpty { AdviceCache.save(cache.merging(fresh) { _, new in new }) }
+        if !fresh.isEmpty { AdviceCache.save(saved.merging(fresh) { _, new in new }) }
     }
 
     private static func ask(_ entries: [FileEntry]) async -> [(FileEntry, FileAdvice)] {
@@ -116,7 +118,7 @@ public enum FileAdvisor {
         r 是不超过 14 个字的中文理由，说出文件是什么或为什么，例如“2023 年的会议通知”“课程作业，可能要留底”。不要写“建议”“您”。
         只输出 JSON：{"items":[{"i":0,"v":"keep","r":"…"}]}
         """
-        guard let text = await AI.complete(system: system, user: payload(entries), maxTokens: 3000) else { return [] }
+        guard let text = await AI.complete(system: system + Language.instruction, user: payload(entries), maxTokens: 3000) else { return [] }
         return parse(text, entries)
     }
 
@@ -146,7 +148,7 @@ public enum FileAdvisor {
             if verdict == .remove && isImportant(e.name) { verdict = .keep }
             let reason = (item["r"] as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ")
             guard !reason.isEmpty else { return nil }
-            return (e, FileAdvice(verdict, String(reason.prefix(24))))
+            return (e, FileAdvice(verdict, String(reason.prefix(Language.limit(24)))))
         }
     }
 

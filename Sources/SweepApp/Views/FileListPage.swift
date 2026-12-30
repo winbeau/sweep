@@ -13,13 +13,13 @@ struct FileListPage: View {
         } content: {
             if asksToShare { shareQuestion.frame(height: Self.questionHeight) }
             if let denied = browser.report?.denied, !denied.isEmpty {
-                Text("没有权限读取\(denied.joined(separator: "、"))").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(L("没有权限读取\(denied.joined(separator: "、"))")).font(.system(size: 11)).foregroundStyle(.secondary)
                     .padding(.horizontal, PanelMetrics.inset).frame(height: 24)
             }
             if browser.report == nil {
                 LoadingRows(count: Self.loadingRows, height: Row.tall)
             } else if browser.rows.isEmpty {
-                Text("没有文件")
+                Text(L("没有文件"))
                     .font(.system(size: 13)).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 80)
             }
@@ -42,32 +42,32 @@ struct FileListPage: View {
     private var overview: some View {
         let rest = browser.totalBytes - browser.suggestedBytes
         return Overview(value: browser.report == nil ? nil : Fmt.bytes(browser.totalBytes),
-                        label: browser.report.map { "\($0.entries.count) 个文件" } ?? "",
-                        legend: browser.suggestedBytes > 0 ? "建议删除 \(Fmt.bytes(browser.suggestedBytes))" : nil,
+                        label: browser.report.map { L("\($0.entries.count) 个文件") } ?? "",
+                        legend: browser.suggestedBytes > 0 ? L("建议删除 \(Fmt.bytes(browser.suggestedBytes))") : nil,
                         parts: [(browser.suggestedBytes, AnyShapeStyle(Color.accentColor)), (max(rest, 1), AnyShapeStyle(.primary.opacity(0.2)))])
     }
 
     private var filterBar: some View {
         HStack(spacing: 6) {
-            Menu(browser.filter.title) {
+            Menu(L(browser.filter.title)) {
                 Picker("", selection: $browser.filter) {
-                    ForEach(FileBrowser.Filter.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(FileBrowser.Filter.allCases, id: \.self) { Text(L($0.title)).tag($0) }
                 }
                 .pickerStyle(.inline).labelsHidden()
             }
-            .fixedSize().accessibilityLabel("显示哪些文件")
+            .fixedSize().accessibilityLabel(L("显示哪些文件"))
             Spacer()
             if browser.loading || browser.refining || browser.sorting {
-                ProgressView().controlSize(.mini).help("正在更新")
+                ProgressView().controlSize(.mini).help(L("正在更新"))
             }
             if browser.filter != .duplicates {
-                Menu(browser.order.title) {
+                Menu(L(browser.order.title)) {
                     Picker("", selection: $browser.order) {
-                        ForEach(FileBrowser.Order.allCases, id: \.self) { Text($0.title).tag($0) }
+                        ForEach(FileBrowser.Order.allCases, id: \.self) { Text(L($0.title)).tag($0) }
                     }
                     .pickerStyle(.inline).labelsHidden()
                 }
-                .fixedSize().accessibilityLabel("排序")
+                .fixedSize().accessibilityLabel(L("排序"))
             }
         }
         .menuStyle(.borderlessButton).font(.system(size: 11))
@@ -79,11 +79,11 @@ struct FileListPage: View {
 
     private var shareQuestion: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("按文件名给出更具体的建议？").font(.system(size: 13, weight: .medium))
-            Text("文件名、大小和日期会发送到 \(store.config.host)").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            Text(L("按文件名给出更具体的建议？")).font(.system(size: 13, weight: .medium))
+            Text(L("文件名、大小和日期会发送到 \(store.config.host)")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             HStack {
-                Button("允许") { store.setSharesNames(true); browser.refine(store) }.buttonStyle(InlineButtonStyle())
-                Button("不允许") { store.setSharesNames(false) }.buttonStyle(InlineButtonStyle())
+                Button(L("允许")) { store.setSharesNames(true); browser.refine(store) }.buttonStyle(InlineButtonStyle())
+                Button(L("不允许")) { store.setSharesNames(false) }.buttonStyle(InlineButtonStyle())
             }
         }
         .padding(.horizontal, PanelMetrics.inset)
@@ -94,14 +94,14 @@ struct FileListPage: View {
         let count = browser.selection.count
         Group {
             if browser.report == nil {
-                LoadingAction(title: "正在读取文件", detail: "读完后给出建议")
+                LoadingAction(title: L("正在读取文件"), detail: L("读完后给出建议"))
             } else if browser.busy {
-                ActionRow(title: "正在移走 \(browser.moving) 个文件", detail: "请稍候") {
+                ActionRow(title: L("正在移走 \(browser.moving) 个文件"), detail: L("请稍候")) {
                     ProgressView().controlSize(.small).frame(width: 46).glassCapsule(height: PanelMetrics.actionHeight)
                 }
             } else if !browser.message.isEmpty {
                 ActionRow(title: browser.message, detail: browser.detail) {
-                    Button { browser.clearMessage() } label: { Text("完成").padding(.horizontal, 14) }
+                    Button { browser.clearMessage() } label: { Text(L("完成")).padding(.horizontal, 14) }
                         .buttonStyle(GlassButtonStyle())
                 }
                 .help(browser.detail)
@@ -109,18 +109,18 @@ struct FileListPage: View {
                 QuitRow(step: step)
             } else if count > 0 {
                 ActionRow(title: Fmt.bytes(browser.selectedBytes),
-                          detail: "\(count) 个文件，移到\(browser.isWeChat ? "隔离区" : "废纸篓")") {
-                    Button { browser.clean(store) } label: { Text("清理").padding(.horizontal, 26) }
+                          detail: L("\(count) 个文件，移到\(browser.isWeChat ? "隔离区" : "废纸篓")")) {
+                    Button { browser.clean(store) } label: { Text(L("清理")).padding(.horizontal, 26) }
                         .buttonStyle(GlassButtonStyle(tint: .accentColor))
                 }
             } else if browser.offersSuggestions {
-                ActionRow(title: "建议删除 \(browser.suggested.count) 个文件", detail: "共 \(Fmt.bytes(browser.suggestedBytes))") {
-                    Button { browser.selectSuggested() } label: { Text("选中").padding(.horizontal, 20) }
+                ActionRow(title: L("建议删除 \(browser.suggested.count) 个文件"), detail: L("共 \(Fmt.bytes(browser.suggestedBytes))")) {
+                    Button { browser.selectSuggested() } label: { Text(L("选中")).padding(.horizontal, 20) }
                         .buttonStyle(GlassButtonStyle())
                 }
             } else {
-                ActionRow(title: "未选择文件", detail: "勾选后可清理") {
-                    Button {} label: { Text("清理").padding(.horizontal, 26) }
+                ActionRow(title: L("未选择文件"), detail: L("勾选后可清理")) {
+                    Button {} label: { Text(L("清理")).padding(.horizontal, 26) }
                         .buttonStyle(GlassButtonStyle(tint: .accentColor)).disabled(true)
                 }
             }
@@ -139,12 +139,14 @@ private struct FileRow: View {
         let advice = browser.advice[entry.path]
         let grouped = browser.filter == .duplicates
         // 重复文件挨在一起看，写清各自在哪更有用
-        let note = grouped ? entry.location : advice?.reason
+        let place = entry.location.split(separator: "/", maxSplits: 1).map(String.init)   // 只有最前面那段是我们起的名字
+        let location = ([L(place.first ?? "")] + place.dropFirst()).joined(separator: "/")
+        let note = grouped ? location : advice?.reason
         Row(mark: Mark(browser.selection.contains(entry.path)), title: entry.title, note: note,
-            tag: advice.map { (grouped && $0.verdict == .keep ? "保留" : $0.label, $0.verdict == .remove) },
+            tag: advice.map { (grouped && $0.verdict == .keep ? L("保留") : $0.label, $0.verdict == .remove) },
             bytes: entry.bytes, path: entry.path, indent: grouped && browser.keepers[entry.path] != nil ? 14 : 0,
             preview: { store.open(entry.path) },
-            help: "\(entry.location)\n\(entry.name)\n\(entry.date.formatted(.dateTime.year().month().day().locale(.panel)))"
-                + (advice.map { "\n\($0.reason)" } ?? "")) { browser.toggle(entry) }
+            help: "\(location)\n\(entry.name)\n\(entry.date.formatted(.dateTime.year().month().day().locale(.panel)))"
+                + (advice.map { "\n" + L($0.reason) } ?? "")) { browser.toggle(entry) }
     }
 }

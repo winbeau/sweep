@@ -51,16 +51,20 @@ public enum Cleaner {
     private static func remove(_ item: ScanItem, dryRun: Bool, toTrash: Bool) -> String? {
         if let uuid = item.target.simulator { return Simulators.delete(uuid, dryRun: dryRun) }
         // 扫描之后情况可能变了，动手前重新校验
-        if let err = Safety.validate(path: item.path, target: item.target) { return err.description }
+        let parts = ClaudeVM.files(of: item.target)
+        if let parts, parts.isEmpty { return "没有可以删的镜像" }
+        for path in parts ?? [item.path] {
+            if let err = Safety.validate(path: path, target: item.target) { return err.description }
+        }
         if let kind = item.target.kind, !kind.isGenuine(item.path) { return "不是工具生成的文件夹" }
         if Usage.now().isBusy(item.target, path: item.path) { return item.target.requiresQuit != nil ? "应用正在运行" : "正在使用" }
         if dryRun { return nil }
 
         let fm = FileManager.default
         do {
-            let victims = item.target.deletesContents
-                ? try fm.contentsOfDirectory(atPath: item.path).map { item.path + "/" + $0 }
-                : [item.path]
+            let victims = try parts ?? (item.target.deletesContents
+                ? fm.contentsOfDirectory(atPath: item.path).map { item.path + "/" + $0 }
+                : [item.path])
             for path in victims {
                 if toTrash {
                     try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)

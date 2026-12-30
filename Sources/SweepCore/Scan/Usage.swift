@@ -9,6 +9,7 @@ public struct Usage: Sendable {
         let cwd: String
         /// 可执行文件和绝对路径形式的参数
         let files: [String]
+        var pid: pid_t = 0
     }
 
     let running: [Running]
@@ -32,6 +33,12 @@ public struct Usage: Sendable {
         if kind == .android { return Self.isUsedByEmulator(path) }
         let project = kind.project(of: path)
         return running.contains { kind.isTool($0.name) && Self.works(in: project, $0.cwd) }
+    }
+
+    /// 哪个程序停在这个位置里，或者是从里面启动的
+    func program(in path: String) -> String? {
+        running.first { r in !OpenFiles.isWatcher(r.name) && ([r.cwd] + r.files).contains { $0 == path || $0.hasPrefix(path + "/") } }
+            .map { $0.name.isEmpty ? "有程序" : $0.name }
     }
 
     /// 正在下载、编译的工具会边用边写这些缓存
@@ -83,7 +90,7 @@ public struct Usage: Sendable {
         let exe = length > 0 ? String(decoding: path.prefix(Int(length)), as: UTF8.self) : ""
         // 虚拟环境里的 python 是符号链接，真实路径看不出来，要看启动时用的路径
         let files = [exe] + arguments(pid, &buffer).filter { $0.hasPrefix("/") }
-        return Running(name: (exe as NSString).lastPathComponent, cwd: cwd, files: files)
+        return Running(name: (exe as NSString).lastPathComponent, cwd: cwd, files: files, pid: pid)
     }
 
     /// 启动路径和前面若干个参数。排在后面的环境变量不读。

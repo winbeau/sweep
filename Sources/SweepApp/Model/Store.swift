@@ -5,7 +5,7 @@ import SweepCore
 /// 面板的全部状态。耗时的事（扫描、删除、读配置）都在后台线程做，这里只收结果。
 @MainActor @Observable
 final class Store {
-    enum Page: Hashable { case clean, wechat, files }
+    enum Page: Hashable { case clean, wechat, files, disks }
 
     enum CleanState: Equatable {
         case idle
@@ -61,6 +61,7 @@ final class Store {
     /// 隔离区里的文件放满几天后自动删除，0 为从不
     private(set) var quarantineDays = 30
     private(set) var launchAtLogin = false
+    private(set) var language = Language.chosen
 
     // 导航
     var page = Page.clean
@@ -68,6 +69,7 @@ final class Store {
     /// 正在看的文件列表；nil 时显示标签页
     var browser: FileBrowser?
     let documents = FileBrowser(.documents, title: "文件")
+    let disks: DisksModel
     /// 看过的列表留着，再进去时直接显示，不用从头读
     @ObservationIgnored private var browsers: [FileSource: FileBrowser] = [:]
     /// 变了就说明列表要重新读磁盘（手动刷新、还原、没移成）。已知移走了哪些时不用读，直接从列表去掉。
@@ -80,6 +82,7 @@ final class Store {
     @ObservationIgnored private var touched = Set<String>()
     @ObservationIgnored private var recordNow = false
     @ObservationIgnored private var measuringFolders = false
+    @ObservationIgnored private var measureAgain = false
     @ObservationIgnored private var foldersAt: Date?
 
     @ObservationIgnored private var timer: DispatchSourceTimer?
@@ -90,7 +93,9 @@ final class Store {
     @ObservationIgnored private let home = Paths.home
     private var isCurrent: Bool { home == Paths.home }
 
-    init() {
+    init(disks: DisksModel? = nil) {
+        self.disks = disks ?? DisksModel()
+        self.disks.store = self
         if isDemo { Demo.fill(self); return }
         let defaults = UserDefaults.standard
         scheduleHour = defaults.object(forKey: "sweepScheduleHour") as? Int ?? 5
@@ -144,6 +149,7 @@ final class Store {
         clearWeChatMessage()
         if quitStep != .quitting { cancelQuit() }
         (browser ?? (page == .files ? documents : nil))?.reset()
+        self.disks.panelWillShow()
         showSettings = false
     }
 
@@ -151,26 +157,42 @@ final class Store {
     func panelDidShow() {
         guard !isDemo else { return }
         (browser ?? (page == .files ? documents : nil))?.refreshIfStale(self)
+        dropGoneFolders()
         refreshUsage()
         loadSide()
+        if disks.isRelevant { disks.reload() }
         if lastScan.map({ Date().timeIntervalSince($0) > 60 }) ?? true { refresh(incremental: true) }
     }
 
     /// 大文件夹在其他结果出来之后慢慢量，量完再补上
     private func measureFolders() {
-        guard !measuringFolders else { return }
+        guard !measuringFolders else { measureAgain = true; return }
         measuringFolders = true
         Task {
             let folders = await Scanner.folders()
             measuringFolders = false
             guard isCurrent else { return }
+            // 量的时候又搬动过，这份结果会把搬走的带回来
+            if measureAgain { measureAgain = false; measureFolders(); return }
             foldersAt = .now
             items = items.filter { !$0.isFolder } + folders
             regroup()
+            disks.syncIfDue()
             if let date = lastScan {
                 let last = LastScan(date: date, items: items, wechat: wechat)
-                Task.detached(priority: .utility) { [home] in if home == Paths.home { Scanner.saveLast(last) } }
+                Task.detached(priority: .utility) { [home] in if home == Paths.home { Scanner.saveLast(last, home: home) } }
             }
+        }
+    }
+
+    /// 大文件夹很久才量一次，期间可能被搬走或删掉。打开面板时看一眼还在不在，不重量大小
+    private func dropGoneFolders() {
+        let paths = items.filter { $0.target.tier == .resident }.map(\.path)
+        Task {
+            let gone = await Task.detached(priority: .userInitiated) { Set(paths.filter { !Sizing.isRealFolder($0) }) }.value
+            guard !gone.isEmpty, isCurrent else { return }
+            items.removeAll { $0.target.tier == .resident && gone.contains($0.path) }
+            regroup()
         }
     }
 
@@ -222,8 +244,8 @@ final class Store {
             recordNow = false
             Task.detached(priority: .utility) { [home] in
                 guard home == Paths.home else { return }
-                Scanner.saveLast(LastScan(date: now, items: everything, wechat: wechat))
-                SweepIndex.record(items: everything, wechat: wechat, free: free, total: total, minInterval: interval)
+                Scanner.saveLast(LastScan(date: now, items: everything, wechat: wechat), home: home)
+                SweepIndex.record(items: everything, wechat: wechat, free: free, total: total, minInterval: interval, home: home)
             }
             loadSide()
             updateGroupNotes()
@@ -281,6 +303,16 @@ final class Store {
             launchAtLogin = side.login
             if page == .wechat && side.access == .missing && quarantine.isEmpty { page = .clean }
         }
+    }
+
+    /// 搬到硬盘或搬回来之后：先从列表去掉，再重量动过的地方
+    func contentMoved(_ paths: [String]) {
+        guard !isDemo else { return }
+        items.removeAll { item in paths.contains { item.path == $0 || item.path.hasPrefix($0 + "/") } }
+        regroup()
+        fileEpoch += 1
+        settle(paths)
+        measureFolders()
     }
 
     // MARK: 勾选
@@ -465,7 +497,7 @@ final class Store {
         browser = list
     }
 
-    static let readsDocuments = "sweepReadsDocuments"
+    nonisolated static let readsDocuments = "sweepReadsDocuments"
 
     /// 点了清理，文件还在路上：先从所有列表里去掉
     func filesWillMove(_ paths: Set<String>) { inFlight = paths; dropFromLists(paths) }
@@ -627,6 +659,17 @@ final class Store {
         UserDefaults.standard.set(days, forKey: "sweepQuarantineDays")
     }
 
+    func setLanguage(_ new: Language) {
+        guard new != language else { return }
+        Language.chosen = new
+        language = new
+        // 模型写的说明是原来那种语言，重新要一份
+        groupNotes = [:]
+        UserDefaults.standard.removeObject(forKey: "sweepGroupNotes")
+        UserDefaults.standard.removeObject(forKey: "sweepGroupNotesDate")
+        updateGroupNotes()
+    }
+
     func setLaunchAtLogin(_ on: Bool) {
         launchAtLogin = on
         guard !isDemo else { return }
@@ -643,6 +686,11 @@ final class Store {
             LoginItem.launchctl("remove", LoginItem.label)
         }
         NSApp.terminate(nil)
+    }
+
+    /// 在访达里打开这个文件夹
+    func openFolder(_ path: String) {
+        if !isDemo { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
     }
 
     func reveal(_ path: String) {

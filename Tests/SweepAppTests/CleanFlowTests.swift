@@ -94,6 +94,70 @@ final class CleanFlowTests: XCTestCase {
         XCTAssertFalse(store.awaitingFirstScan)
     }
 
+    /// 大文件夹很久才重量一次。换成链接或删掉之后，打开面板就要从列表去掉
+    func testMovedFoldersLeaveTheListWhenPanelOpens() async throws {
+        for name in ["big-a", "big-b", "big-c", "big-d"] { try put(".local/share/\(name)/x", name) }
+        func folder(_ name: String, _ gb: Int64) -> ScanItem {
+            let path = home + "/.local/share/" + name
+            return ScanItem(target: CleanupTarget(id: "folder:" + path, title: name, tier: .resident, category: "常驻", template: path, note: "", group: "大文件夹"),
+                            path: path, bytes: gb * 1_000_000_000)
+        }
+        let all = [folder("big-a", 4), folder("big-b", 3), folder("big-c", 2), folder("big-d", 1)]
+        Scanner.saveLast(LastScan(date: .now, items: all, wechat: nil))
+        let store = Store()
+        XCTAssertEqual(store.groups.first?.bytes, 10_000_000_000, "先显示上次的结果")
+        // 真的只有几个字节，等后台重量完、去掉之后再放回来，免得它半路改列表
+        await settled(store)
+        await wait("大文件夹量完") { !store.items.contains(where: \.isFolder) }
+        store.apply(items: all, wechat: nil, date: .now, free: 1, total: 2)
+
+        try fm.removeItem(atPath: all[0].path)
+        try fm.createSymbolicLink(atPath: all[0].path, withDestinationPath: "/Volumes/None/Mac/big-a")
+        try fm.removeItem(atPath: all[1].path)
+        let start = Date()
+        store.panelDidShow()
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.05, "不能拖慢打开")
+        await wait("去掉不在的") { store.items.count == 2 }
+        XCTAssertEqual(store.groups.map(\.bytes), [3_000_000_000], "合计同步减少")
+        XCTAssertEqual(store.groups.first?.items.map(\.target.title), ["big-c", "big-d"])
+
+        // 在应用里搬完，马上就去掉，不等扫描
+        try fm.removeItem(atPath: all[2].path)
+        store.contentMoved([all[2].path])
+        XCTAssertEqual(store.items.map(\.target.title), ["big-d"])
+    }
+
+    /// 外置分区的配置：没有文件就不动；不合规的一律忽略
+    func testExternalMountsReadOnlyValidEntries() throws {
+        XCTAssertEqual(ExternalMounts.entries(), [])
+        let good = "11111111-2222-4333-8444-555555555555"
+        try put("Library/Application Support/Sweep/mounts.json", """
+        [{"volume": "\(good)", "path": "~/a/b"}, {"volume": "disk1", "path": "~/a"},
+         {"volume": "\(good)", "path": "/etc"}, {"volume": "\(good)", "path": "~/../x"}]
+        """)
+        XCTAssertEqual(ExternalMounts.entries(), [.init(volume: good, path: "~/a/b")])
+        XCTAssertEqual(ExternalMounts.step(current: nil, wanted: "/w"), .nothing, "硬盘不在")
+        XCTAssertEqual(ExternalMounts.step(current: "/w", wanted: "/w"), .nothing)
+        XCTAssertEqual(ExternalMounts.step(current: "", wanted: "/w"), .mount)
+        XCTAssertEqual(ExternalMounts.step(current: "/Volumes/X", wanted: "/w"), .move)
+    }
+
+    /// 右键菜单：设置、语言、退出都在；换语言立刻生效并记住
+    func testContextMenuAndLanguage() async throws {
+        UserDefaults.standard.removeObject(forKey: Language.key); Language.isEnglish = false
+        defer { UserDefaults.standard.removeObject(forKey: Language.key); Language.isEnglish = false }
+        let delegate = AppDelegate()
+        func titles() -> [String] { delegate.contextMenu().items.map(\.title).filter { !$0.isEmpty } }
+        XCTAssertEqual(titles(), ["打开 Sweep", "设置…", "语言", "退出 Sweep"])
+        let languages = try XCTUnwrap(delegate.contextMenu().items.first { $0.title == "语言" }?.submenu)
+        XCTAssertEqual(languages.items.map(\.title), ["中文", "English", "跟随系统"]); XCTAssertEqual(languages.items.map(\.state), [.on, .off, .off])
+        let english = languages.items[1]
+        _ = english.target?.perform(english.action, with: english)
+        XCTAssertEqual(titles(), ["Open Sweep", "Settings…", "Language", "Quit Sweep"])
+        XCTAssertEqual(Language.chosen, .english)
+        for item in delegate.contextMenu().items where item.action != nil && item.submenu == nil { XCTAssertTrue(delegate.responds(to: item.action!), item.title) }
+    }
+
     func testCleaningOneListUpdatesEverything() async throws {
         let body = String(repeating: "x", count: 2000)
         for i in 0..<3300 { try put(account + "/msg/file/2026-0\(i % 9 + 1)/资料\(i).pdf", body + "\(i)") }
@@ -253,7 +317,7 @@ final class CleanFlowTests: XCTestCase {
         panel.orderFrontRegardless()
         defer { panel.orderOut(nil) }
         func all<T: NSView>(_ type: T.Type, in v: NSView) -> [T] { v.subviews.flatMap { ([$0 as? T].compactMap { $0 }) + all(type, in: $0) } }
-        await wait("控件出现") { all(NSSwitch.self, in: view).count == 2 }
+        await wait("控件出现") { all(NSSwitch.self, in: view).count == 3 }
         view.layoutSubtreeIfNeeded()
 
         let combo = try XCTUnwrap(all(NSComboBox.self, in: view).first)

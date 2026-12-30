@@ -12,12 +12,20 @@ struct PanelView: View {
             } else if let browser = store.browser {
                 TitleBar(title: browser.title) { store.browser = nil }
                 FileListPage(browser: browser)
+            } else if store.page == .disks, let screen = store.disks.screen {
+                TitleBar(title: screen.title) { store.disks.back() }
+                switch screen {
+                case .choose: MovePage()
+                case .format: FormatPage()
+                case .keep: KeepPage()
+                }
             } else {
                 TopBar()
                 switch store.page {
                 case .clean: CleanPage()
                 case .wechat: WeChatPage()
                 case .files: FileListPage(browser: store.documents)
+                case .disks: DisksPage()
                 }
             }
         }
@@ -30,6 +38,7 @@ struct PanelView: View {
         .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: dismiss) }
         .background { Shortcuts() }
         .environment(\.locale, .panel)
+        .id(store.language)   // 换语言时整个重画
     }
 }
 
@@ -45,16 +54,16 @@ private struct TopBar: View {
             }
             .buttonStyle(GlassButtonStyle(height: PanelMetrics.barHeight))
             .disabled(store.scanning)
-            .help(scanHelp).accessibilityLabel("重新扫描")
+            .help(scanHelp).accessibilityLabel(L("重新扫描"))
             Button { store.showSettings = true } label: { Image(systemName: "gearshape") }
                 .buttonStyle(GlassButtonStyle(height: PanelMetrics.barHeight))
-                .help("设置（⌘,）").accessibilityLabel("设置")
+                .help(L("设置（⌘,）")).accessibilityLabel(L("设置"))
         }
     }
 
     private var scanHelp: String {
-        guard let date = store.lastScan else { return "重新扫描（⌘R）" }
-        return "重新扫描（⌘R）\n上次扫描：" + date.relativeText
+        guard let date = store.lastScan else { return L("重新扫描（⌘R）") }
+        return L("重新扫描（⌘R）\n上次扫描：") + date.relativeText
     }
 }
 
@@ -68,7 +77,8 @@ private struct Tabs: View {
 
     private var tabs: [(title: String, page: Store.Page)] {
         let wechat = store.wechatAccess != .missing || !store.quarantine.isEmpty
-        return [("清理", .clean)] + (wechat ? [("微信", .wechat)] : []) + [("文件", .files)]
+        return [(L("清理"), .clean)] + (wechat ? [(L("微信"), .wechat)] : []) + [(L("文件"), .files)]
+            + (store.disks.isRelevant ? [(L("硬盘"), .disks)] : [])
     }
 
     var body: some View {
@@ -98,7 +108,7 @@ private struct Tabs: View {
         .padding(Self.inset)
         .glassCapsule(height: PanelMetrics.barHeight)
         .accessibilityRepresentation {
-            Picker("页面", selection: $store.page) {
+            Picker(L("页面"), selection: $store.page) {
                 ForEach(tabs, id: \.page) { Text($0.title).tag($0.page) }
             }
             .pickerStyle(.segmented)
@@ -115,8 +125,8 @@ struct TitleBar: View {
         HStack(spacing: PanelMetrics.gap) {
             Button(action: back) { Image(systemName: "chevron.left") }
                 .buttonStyle(GlassButtonStyle(height: PanelMetrics.barHeight))
-                .help("返回").accessibilityLabel("返回")
-            Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                .help(L("返回")).accessibilityLabel(L("返回"))
+            Text(L(title)).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity)
                 .glassCapsule(height: PanelMetrics.barHeight)
@@ -172,15 +182,15 @@ struct Overview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(value ?? " ").font(.system(size: 24, weight: .semibold)).foregroundStyle(color)
+                Text(value.map(L) ?? " ").font(.system(size: 24, weight: .semibold)).foregroundStyle(color)
                     .overlay(alignment: .leading) { if value == nil { Placeholder(width: 104, height: 20) } }
                 HStack(spacing: 5) {
-                    Text(value == nil ? " " : label).foregroundStyle(.secondary)
+                    Text(value == nil ? " " : L(label)).foregroundStyle(.secondary)
                         .overlay(alignment: .leading) { if value == nil { Placeholder(width: 72, height: 9) } }
                     Spacer()
                     if let legend {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6)
-                        Text(legend).foregroundStyle(.secondary)
+                        Text(L(legend)).foregroundStyle(.secondary)
                     }
                 }
                 .font(.system(size: 11))
@@ -199,7 +209,7 @@ struct SectionTitle<Trailing: View>: View {
 
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(L(title)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             Spacer()
             trailing
         }
@@ -232,9 +242,9 @@ struct ActionRow<Buttons: View>: View {
             HStack(spacing: 8) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(symbolColor) }
                 VStack(alignment: .leading, spacing: progress == nil ? 0 : 5) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                    Text(L(title)).font(.system(size: 13, weight: .semibold)).monospacedDigit()
                     if let progress { ProgressView(value: progress).controlSize(.small) }
-                    else { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
+                    else { Text(L(detail)).font(.system(size: 11)).foregroundStyle(.secondary) }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -248,7 +258,7 @@ struct ActionRow<Buttons: View>: View {
 
 extension Locale {
     /// 界面是中文的，日期时间也跟着用中文格式
-    static let panel = Locale(identifier: "zh_CN")
+    static var panel: Locale { SweepCore.Language.locale }
 }
 
 extension Date {
@@ -268,6 +278,9 @@ private struct Shortcuts: View {
             Button("") { store.browser = nil; store.page = .files }.keyboardShortcut("3")
             if store.wechatAccess != .missing {
                 Button("") { store.browser = nil; store.page = .wechat }.keyboardShortcut("2")
+            }
+            if store.disks.isRelevant {
+                Button("") { store.browser = nil; store.page = .disks }.keyboardShortcut("4")
             }
         }
         .opacity(0)

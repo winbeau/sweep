@@ -151,6 +151,57 @@ func run() {
         for x in d.prefix(5) where x.now != x.prev {
             print("  \(x.item): \(Fmt.bytes(x.prev)) → \(Fmt.bytes(x.now))")
         }
+    case "moved":
+        // 列出搬到外置硬盘的；moved claim <路径…> 把手工建的链接记进来
+        if args.dropFirst().first == "claim" {
+            let volumes = (Disks.external() ?? []).flatMap(\.volumes)
+            do {
+                let result = try MovedItems.claim(Array(args.dropFirst(2)), volumes: volumes)
+                for i in result.added { print("  已记录 ~/\(i.home)  \(Fmt.bytes(i.bytes))") }
+                for (path, reason) in result.refused { print("  没有记录 \(path)：\(reason)") }
+            } catch { print("  记录文件读不出来，没有改动") }
+        } else {
+            let all = MovedItems.load()
+            if all.isEmpty { print("  没有搬到外置硬盘的内容") }
+            for i in all {
+                let state: String
+                switch MovedItems.state(of: i) {
+                case .linked: state = "链接正常"
+                case .offline: state = "硬盘未连接"
+                case .replaced: state = "链接被换成了新文件夹，可以重新搬走"
+                case .broken(let reason): state = reason
+                }
+                print("  ~/\(i.home)  \(Fmt.bytes(i.bytes))  \(i.volumeName)，\(state)")
+            }
+        }
+    case "move":
+        // 把建议搬的搬到外置硬盘，原位置留链接。可以反复运行：搬过的不会再出现，上次中断的先收拾好
+        Mover.recover().forEach { print("  \($0)") }
+        let volumes = MovedItems.usable((Disks.external() ?? []).flatMap(\.volumes))
+        guard let volume = val("--to").map({ name in volumes.first { $0.name == name } }) ?? MovedItems.defaultVolume(volumes, moved: MovedItems.load()) else {
+            print("  没有可以搬过去的外置硬盘"); break
+        }
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            // 有上次扫描的结果就用它，文件夹变没变由索引去查
+            var items = Scanner.loadLast()?.items ?? []
+            if items.isEmpty { items = await Scanner.scan() + Scanner.folders(qos: .userInitiated) }
+            let all = flag("--stored") ? MoveAdvisor.stored() : MoveAdvisor.candidates(items: items)
+            for c in all where c.advice.verdict == .busy { print("  \(c.advice.reason)  \(c.title)  \(Fmt.bytes(c.bytes))") }
+            for c in all where flag("--all") && !c.isSuggested && c.advice.verdict != .busy { print("  留下  \(c.title)  \(Fmt.bytes(c.bytes))  \(c.advice.reason)") }
+            let list = all.filter(\.isSuggested)
+            if list.isEmpty { print("  没有要搬的了") }
+            for c in list where !flag("--yes") { print("  建议搬  \(c.title)  \(Fmt.bytes(c.bytes))  \(c.advice.reason)") }
+            if !flag("--yes") && !list.isEmpty { print("\n  （预览，共 \(Fmt.bytes(list.reduce(0) { $0 + $1.bytes }))。加 --yes 搬到 \(volume.name)）") }
+            for c in list where flag("--yes") {
+                switch Mover.moveOut(c.path, to: volume) {
+                case .success(let m): print("  已搬  \(c.title)  \(Fmt.bytes(m.bytes))")
+                case .failure(let e): print("  跳过  \(c.title)：\(Mover.reason(e))")
+                }
+            }
+            sem.signal()
+        }
+        sem.wait()
     case "whitelist":
         let wl = Safety.whitelist()
         if wl.isEmpty { print("  白名单为空（编辑 \(Paths.whitelistFile)）") }
@@ -195,7 +246,7 @@ func run() {
             print("  或设环境变量 SWEEP_AI_KEY / SWEEP_AI_BASE / SWEEP_AI_MODEL")
         }
     default:
-        print("用法: sweep scan|clean|files|history|insights|wechat|advise|index|loginitem|whitelist")
+        print("用法: sweep scan|clean|files|history|insights|wechat|advise|index|move|moved|loginitem|whitelist")
     }
 }
 run()

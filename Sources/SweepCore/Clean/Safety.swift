@@ -29,9 +29,6 @@ public enum Safety {
         "Library/Application Support", "Library/Preferences", "Library/LaunchAgents",
         "Library/LaunchDaemons"
     ]
-    /// 保护目录里单独放行的，必须一字不差
-    static let exceptions: Set<String> = ["Library/Application Support/Claude/vm_bundles"]
-
     public static func whitelist() -> Set<String> {
         guard let s = try? String(contentsOfFile: Paths.whitelistFile, encoding: .utf8) else { return [] }
         return Set(s.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
@@ -50,7 +47,8 @@ public enum Safety {
 
         // 保护目录：连前缀都拒绝
         let rel = String(expanded.dropFirst(home.count + 1))
-        for p in protected where !exceptions.contains(rel) {
+        // 保护目录里只单独放行虚拟机镜像的那几个文件，它们所在的文件夹也不行
+        for p in protected where !ClaudeVM.isImage(rel) {
             if rel == p || rel.hasPrefix(p + "/") { return .protectedPrefix(p) }
         }
 

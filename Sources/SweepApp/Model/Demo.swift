@@ -35,6 +35,70 @@ enum Demo {
                                                     bytes: Int64(1.9 * gb))],
                        models: ["deepseek-chat", "deepseek-reasoner"])
         store.apply(items: items, wechat: wechatPlan(without: []), date: .now, free: Int64(71.4 * gb), total: Int64(494.4 * gb))
+        store.disks.loadDemo(disks: disks, moved: moved, candidates: candidates, kept: ["Developer/tiny-shell", "Documents/证件"])
+    }
+
+    // MARK: 硬盘
+
+    private static func gb(_ n: Double) -> Int64 { Int64(n * 1e9) }
+
+    private static let disks = [
+        ExternalDisk(id: "disk7", name: "便携固态硬盘", bytes: gb(1000), volumes: [
+            DiskVolume(id: "disk8s1", uuid: "DEMO-1", name: "工作盘", fileSystem: "apfs", mountPoint: "/Volumes/工作盘", total: gb(1000), used: gb(286), free: gb(702)),
+            DiskVolume(id: "disk8s2", uuid: "DEMO-2", name: "备份", fileSystem: "apfs", mountPoint: "/Volumes/备份", total: gb(1000), used: gb(12), free: gb(702))
+        ]),
+        ExternalDisk(id: "disk9", name: "U 盘", bytes: gb(64), volumes: [
+            DiskVolume(id: "disk9s1", uuid: "DEMO-3", name: "SHARE", fileSystem: "exfat", mountPoint: "/Volumes/SHARE", total: gb(64), used: gb(21), free: gb(43))
+        ])
+    ]
+
+    private static let moved: [DisksModel.MovedRow] = [
+        ("语音识别模型", "DEMO-1", "工作盘", 48.6, .linked), ("旧实验数据", "DEMO-1", "工作盘", 36.2, .linked), ("课程录像", "DEMO-9", "旧硬盘", 22.4, .offline)
+    ].map { name, uuid, volume, size, state in
+        DisksModel.MovedRow(item: MovedItem(home: name, volume: uuid, volumeName: volume, inside: "Mac/" + name, bytes: gb(size), date: .now), state: state)
+    }
+
+    private static let candidates: [MoveCandidate] = [
+        ("pixel-forge", MoveCandidate.Kind.project, 18.4, MoveAdvice(.move, "8 个月没改动"), false),
+        ("图像生成模型", .model, 12.9, MoveAdvice(.move, "只在启动时读取，3 个月没改动"), false),
+        ("atlas-engine 的虚拟环境", .python, 6.8, MoveAdvice(.move, "只在启动时读取，40 天没改动"), false),
+        ("~/.claude/projects", .app, 6.6, MoveAdvice(.busy, "退出 Claude 后再搬"), false),
+        ("租房和报税", .folder, 1.2, MoveAdvice(.stay, "可能有合同或证件"), true),
+        ("atlas-engine", .project, 9.6, MoveAdvice(.stay, "要编译的项目，编译时频繁读写"), false),
+        ("tiny-shell", .project, 0.6, MoveAdvice(.kept, "设置为留在 Mac"), false),
+        ("Homebrew 缓存", .cache, 3.1, MoveAdvice(.clean, "在清理页删除更合适"), false),
+        ("uv 缓存", .cache, 6.4, MoveAdvice(.kept, "和项目共用空间，搬走反而更占"), false),
+        ("~/.rustup", .app, 1.4, MoveAdvice(.kept, "命令行随时要用"), false)
+    ].map { MoveCandidate(path: "/demo/" + $0, title: $0, kind: $1, bytes: gb($2), modified: nil, advice: $3, isPrivate: $4) }
+
+    static func plan(_ disk: ExternalDisk) -> FormatPlan {
+        let mine = moved.filter { row in disk.volumes.contains { $0.uuid == row.item.volume } }.map(\.item)
+        return FormatPlan(demo: disk, confirmName: disk.volumes[0].name, files: disk.id == "disk7" ? 128_406 : nil,
+                          refusal: mine.isEmpty ? nil : "\(mine.count) 项搬来的内容只在这块盘上，格式化后会丢失。先搬回电脑。", moved: mine)
+    }
+
+    static func moving(_ done: Double) -> DisksModel.Work {
+        .moving(name: "pixel-forge", index: 1, count: 3, back: false, progress: MoveProgress(.copying, done: gb(18.4 * done), total: gb(18.4)))
+    }
+
+    static func move(_ model: DisksModel, _ list: [(name: String, path: String, bytes: Int64)], back: Bool) {
+        Task {
+            for (i, one) in list.enumerated() {
+                for phase in [MoveProgress.Phase.copying, .comparing] {
+                    for step in 1...8 {
+                        let p = MoveProgress(phase, done: one.bytes * Int64(step) / 8, total: one.bytes)
+                        model.demoWork(.moving(name: one.name, index: i + 1, count: list.count, back: back, progress: p))
+                        try? await Task.sleep(for: .milliseconds(90))
+                    }
+                }
+            }
+            let gone = Set(list.map(\.path)), names = Set(list.map(\.name))
+            let new = list.map {
+                DisksModel.MovedRow(item: MovedItem(home: $0.name, volume: "DEMO-1", volumeName: "工作盘", inside: "Mac/" + $0.name, bytes: $0.bytes, date: .now), state: .linked)
+            }
+            model.demoMoved(back ? model.moved.filter { !names.contains($0.item.name) } : new + model.moved, gone: gone)
+            model.finish(back: back, bytes: list.reduce(0) { $0 + $1.bytes }, done: list.map(\.path), failed: [], cancelled: false)
+        }
     }
 
     static func clean(_ store: Store, _ items: [ScanItem]) {

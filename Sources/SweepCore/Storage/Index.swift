@@ -6,11 +6,11 @@ import SQLite3
 public enum SweepIndex {
     public static var dbPath: String { Paths.support + "/index.sqlite" }
 
-    private static func open() -> OpaquePointer? {
-        let fm = FileManager.default
-        try? fm.createDirectory(atPath: Paths.support, withIntermediateDirectories: true)
+    private static func open(home: String = Paths.home) -> OpaquePointer? {
+        let fm = FileManager.default, folder = Paths.support(in: home)
+        try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
         var db: OpaquePointer?
-        guard sqlite3_open(dbPath, &db) == SQLITE_OK else { sqlite3_close(db); return nil }
+        guard sqlite3_open(folder + "/index.sqlite", &db) == SQLITE_OK else { sqlite3_close(db); return nil }
         sqlite3_busy_timeout(db, 3000)   // 撞上别的读写就等，不然这次写入会被丢掉
         let ddl = """
         PRAGMA journal_mode=WAL;
@@ -44,8 +44,8 @@ public enum SweepIndex {
     /// 写入一份快照。默认 30 分钟内已有快照则跳过（增量）。
     @discardableResult
     public static func record(items: [ScanItem], wechat: WeChatPlan?, free: Int64, total: Int64,
-                              minInterval: TimeInterval = 1800) -> Int64 {
-        guard let db = open() else { return 0 }
+                              minInterval: TimeInterval = 1800, home: String = Paths.home) -> Int64 {
+        guard let db = open(home: home) else { return 0 }
         defer { sqlite3_close(db) }
 
         if minInterval > 0, let last = lastSnapshotTS(db) {

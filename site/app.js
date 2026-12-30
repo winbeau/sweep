@@ -7,8 +7,8 @@ const $ = s => document.querySelector(s);
 const EN = {
   'nav.install': 'Install', title: 'Clear caches, installers and duplicates off your Mac',
   lede: 'Sweep is a menu bar app. Open it to see what is taking up space, tick what should go, and clean. Caches come ticked. Your own files don’t.',
-  download: 'Download Sweep', need: '3.3 MB, needs macOS 14 or later',
-  try: 'The panel works. Tick 下载的安装包 (downloaded installers), clean, and the files leave this window too. The data is made up, and the app is in Chinese for now.',
+  download: 'Download Sweep', need: '4.4 MB, needs macOS 14 or later',
+  try: 'The panel works. Tick 下载的安装包 (downloaded installers), clean, and the files leave this window too. The data is made up. This panel shows the Chinese interface; the app also has an English one.',
   peek: 'Open in the panel',
   c1: 'What gets deleted, and what you can get back',
   t1: 'Caches from uv, npm, Homebrew and Chrome; Xcode, Rust and Swift build output', t1d: 'Ticked by default. Deleted outright and rebuilt the next time they’re needed. Projects being built are locked.',
@@ -29,11 +29,14 @@ const EN = {
   'speed.title': 'Time to scan about 1 million files',
   b1: 'Version 0.1, using du', b2: 'Now, full scan', b3: 'Now, nothing changed', replay: 'Play at real speed',
   'speed.note': 'Measured on an Apple silicon Mac with 6 performance cores; repeated full scans took 3.3 to 4.7 seconds. Idle, it uses no CPU and about 16 MB of memory.',
+  'd.title': 'Move what doesn’t fit to an external drive',
+  'd.p': 'Sweep finds large folders you rarely read or write, and says whether each can move and why. A link stays behind, so the old path still opens, and you can move things back at any time.',
+  'd.q': 'Every file is read back from the drive and compared before the original is deleted. Moved folders open only while the drive is connected, and the drive holds the only copy, so back up what matters.',
   'install.title': 'Install', i1: 'Download the DMG', 'i1.d': ', open it, and drag Sweep into Applications. The app isn’t notarized by Apple, so run this in Terminal before the first launch:',
   i3: 'To clean WeChat and the Trash, also turn Sweep on in System Settings › Privacy & Security › Full Disk Access.',
   copy: 'Copy',
   'safe.title': 'Limits',
-  s1: 'Caches are deleted only from registered locations. Sweep doesn’t follow symlinks or touch other disks. The daily job only scans. The one thing deleted automatically is expired quarantine, and you can turn that off.',
+  s1: 'Caches are deleted only from registered locations. Sweep doesn’t follow symlinks or clean other disks. The daily job only scans. The one thing deleted automatically is expired quarantine, and you can turn that off.',
   s2: 'WeChat databases are not decrypted. If you connect a model and agree, it receives names, sizes, dates and a rough location such as “Downloads”. File contents and full paths are never sent.',
   f1: 'Releases', f2: 'Issues', f3: 'Free, MIT license',
 };
@@ -44,6 +47,8 @@ try { lang = localStorage.getItem('sweep-lang') || (/^zh/i.test(navigator.langua
 function applyLang() {
   const dict = lang === 'en' ? EN : ZH;
   nodes.forEach(n => { n.textContent = dict[n.dataset.i18n]; });
+  $('#drive-shot').src = `assets/drive-${lang}.webp`;
+  $('#drive-shot').alt = lang === 'en' ? 'The Move to Drive page, with a suggestion and a reason for each folder' : '「搬到硬盘」页，逐个文件夹写着建议和原因';
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   $('#lang').textContent = lang === 'en' ? '中文' : 'English';
   $('#lang').lang = lang === 'en' ? 'zh-CN' : 'en';

@@ -73,13 +73,14 @@ final class ScanAndCleanTests: XCTestCase {
     }
 
     func testProtectedAndSymlinkedTargetsCannotBeSelected() async throws {
-        try write("Library/Application Support/Claude/vm_bundles/disk")
+        try write("Library/Application Support/Claude/vm_bundles/x.bundle/rootfs.img")
         try write("nas/uv/pkg")
         try fm.createDirectory(atPath: home + "/.cache", withIntermediateDirectories: true)
         try write("Library/Caches/pip/wheel")
         let items = await Scanner.scan()
         let vm = try XCTUnwrap(items.first { $0.target.id == "claude-vm" })
         XCTAssertNil(vm.blocked, "保护目录里只单独放行这一个")
+        XCTAssertNotNil(Safety.validate(path: vm.path, target: vm.target), "整个文件夹不放行")
         let beside = CleanupTarget(id: "x", title: "", tier: .reclaimable, category: "",
                                    template: "~/Library/Application Support/Claude", note: "")
         XCTAssertNotNil(Safety.validate(path: beside.template, target: beside))
@@ -91,6 +92,29 @@ final class ScanAndCleanTests: XCTestCase {
         let result = Cleaner.clean(items: [ScanItem(target: uv, path: home + "/.cache/uv", bytes: 1)])
         XCTAssertEqual(result.failed.count, 1)
         XCTAssertTrue(exists("nas/uv/pkg"))
+    }
+
+    /// 虚拟机文件夹里混着会话数据：只删镜像，大小也只算镜像
+    func testVMCleaningKeepsSessionData() async throws {
+        let bundle = "Library/Application Support/Claude/vm_bundles/claudevm.bundle/"
+        let images = ["rootfs.img", "rootfs.img.zst", ".rootfs.img.origin", ".rootfs.img.zst.origin", "initrd", "initrd.zst", ".initrd.origin", "vmlinuz", "vmlinuz.zst", ".vmlinuz.origin"]
+        let kept = ["sessiondata.img", "sessiondata.img.bak", ".cowork-adopted", "machineIdentifier", "vmIP", "sub/rootfs.img"]
+        for name in images { try write(bundle + name, 100_000) }
+        for name in kept { try write(bundle + name, 5_000_000) }
+        try write("Library/Application Support/Claude/vm_bundles/rootfs.img"); try write("Library/Application Support/Claude/rootfs.img")
+        let items = await Scanner.scan()
+        let vm = try XCTUnwrap(items.first { $0.target.id == "claude-vm" })
+        XCTAssertEqual(vm.bytes, Sizing.bytes(of: images.map { home + "/" + bundle + $0 }).reduce(0, +))
+        XCTAssertLessThan(vm.bytes, 5_000_000)
+        XCTAssertEqual(vm.target.note, "保留会话数据，使用时重新下载其余部分")
+
+        // 旧版本存下来的扫描结果指的是整个文件夹，照样不能多删
+        let old = CleanupTarget(id: "claude-vm", title: "", tier: .reclaimable, category: "", template: vm.target.template, note: "")
+        XCTAssertEqual(Cleaner.clean(items: [ScanItem(target: old, path: vm.path, bytes: 1)]).deleted.count, 1)
+        for name in images { XCTAssertFalse(exists(bundle + name), name) }
+        for name in kept { XCTAssertTrue(exists(bundle + name), name) }
+        XCTAssertTrue(exists("Library/Application Support/Claude/vm_bundles/rootfs.img")); XCTAssertTrue(exists("Library/Application Support/Claude/rootfs.img"))
+        XCTAssertEqual(Cleaner.clean(items: [ScanItem(target: old, path: vm.path, bytes: 1)]).failed.first?.1, "没有可以删的镜像")
     }
 
     func testAllowlistRespectsPathBoundary() {

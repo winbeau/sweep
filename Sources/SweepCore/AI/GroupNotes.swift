@@ -12,7 +12,7 @@ public enum GroupNotes {
         只输出 JSON 对象，键是原名称，值是说明。
         """
         let user = AIAgent.json(rows.map { ["name": $0.title, "size": Fmt.bytes($0.bytes)] })
-        guard let text = await AI.complete(system: system, user: user) else { return [:] }
+        guard let text = await AI.complete(system: system + Language.instruction, user: user) else { return [:] }
         return parse(text, names: Set(rows.map(\.title)))
     }
 
@@ -21,6 +21,6 @@ public enum GroupNotes {
               let obj = try? JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) as? [String: Any] else { return [:] }
         return obj.compactMapValues { $0 as? String }
             .filter { names.contains($0.key) && !$0.value.isEmpty }
-            .mapValues { String($0.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(20)) }
+            .mapValues { String($0.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(Language.limit(20))) }
     }
 }

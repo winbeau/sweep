@@ -86,6 +86,24 @@ public enum Projects {
         return found.sorted { $0.template < $1.template }
     }
 
+    /// 要编译的语言。产物清掉了也算：下次一编译又会频繁读写
+    static func isCompiled(_ project: String, _ depth: Int = 2) -> Bool {
+        Links.children(project).contains { c in
+            if ["Cargo.toml", "Package.swift", "CMakeLists.txt"].contains(c.name) || c.name.hasSuffix(".xcodeproj") { return true }
+            return c.type == DT_DIR && depth > 0 && !c.name.hasPrefix(".") && c.name != "node_modules" && isCompiled(project + "/" + c.name, depth - 1)
+        }
+    }
+
+    /// 项目里有没有编译产物，往里看三层
+    static func hasBuildOutput(_ project: String, _ depth: Int = 3) -> Bool {
+        subdirectories(project).contains { name in
+            let path = project + "/" + name
+            if name == "target" { return !rustProfiles(path).isEmpty }
+            if name == ".build" { return ProjectKind.swift.isGenuine(path) }
+            return depth > 0 && !name.hasPrefix(".") && name != "node_modules" && hasBuildOutput(path, depth - 1)
+        }
+    }
+
     /// target/{debug,release}，以及交叉编译的 target/<平台>/{debug,release}
     private static func rustProfiles(_ target: String) -> [CleanupTarget] {
         guard ProjectKind.rust.isGenuine(target + "/debug") else { return [] }

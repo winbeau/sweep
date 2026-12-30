@@ -15,7 +15,12 @@ enum ChangeLog {
 
     /// 返回 `since` 之后有变动的目录下标；日志不完整或超时返回 nil，调用方应当全部重量。
     static func changed(_ roots: [String], since: UInt64, timeout: TimeInterval = 1.5) -> Set<Int>? {
-        guard !roots.isEmpty else { return [] }
+        changes(roots, since: since, timeout: timeout).map { $0.inside.union($0.beside) }
+    }
+
+    /// 分开说：inside 是里面动过的；beside 是只有上一层动过，多半是旁边的东西变了，自己有没有被整个换掉要另外看
+    static func changes(_ roots: [String], since: UInt64, timeout: TimeInterval) -> (inside: Set<Int>, beside: Set<Int>)? {
+        guard !roots.isEmpty else { return ([], []) }
         let replay = Replay(roots)
         var context = FSEventStreamContext(
             version: 0, info: Unmanaged.passUnretained(replay).toOpaque(),
@@ -40,13 +45,14 @@ enum ChangeLog {
         FSEventStreamInvalidate(stream)
         queue.sync {}   // 等在途回调跑完，replay 才能释放
         FSEventStreamRelease(stream)
-        return finished && !replay.incomplete ? replay.changed : nil
+        return finished && !replay.incomplete ? (replay.inside, replay.beside) : nil
     }
 
     private final class Replay {
         let done = DispatchSemaphore(value: 0)
         private let roots: [String]
-        private(set) var changed = Set<Int>()
+        private(set) var inside = Set<Int>()
+        private(set) var beside = Set<Int>()
         private(set) var incomplete = false
 
         init(_ roots: [String]) { self.roots = roots.map { $0 + "/" } }
@@ -56,8 +62,10 @@ enum ChangeLog {
             if flags & (kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped
                         | kFSEventStreamEventFlagEventIdsWrapped) != 0 { incomplete = true }
             let dir = path.hasSuffix("/") ? path : path + "/"
-            for (i, root) in roots.enumerated() where dir.hasPrefix(root) || root.hasPrefix(dir) {
-                changed.insert(i)
+            // 带这个标记时，日志只说「这下面有变动」，没有细分到哪一个
+            let deep = flags & kFSEventStreamEventFlagMustScanSubDirs != 0
+            for (i, root) in roots.enumerated() {
+                if dir.hasPrefix(root) || deep && root.hasPrefix(dir) { inside.insert(i) } else if root.hasPrefix(dir) { beside.insert(i) }
             }
         }
     }

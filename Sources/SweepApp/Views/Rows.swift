@@ -2,7 +2,7 @@ import SweepCore
 import SwiftUI
 
 enum Mark {
-    case on, off, mixed, locked, open
+    case on, off, mixed, locked, open, drive
 
     init(_ selected: Bool?) { self = selected == nil ? .mixed : selected! ? .on : .off }
 
@@ -13,6 +13,7 @@ enum Mark {
         case .mixed: return "minus.square.fill"
         case .locked: return "lock.fill"
         case .open: return "folder"
+        case .drive: return "externaldrive"
         }
     }
     var isSelected: Bool { self == .on || self == .mixed }
@@ -43,7 +44,7 @@ struct Row: View {
             Button(action: action) {
                 HStack(spacing: 8) {
                     Image(systemName: mark.symbol)
-                        .font(.system(size: mark == .locked ? 11 : mark == .open ? 12 : 15))
+                        .font(.system(size: mark == .locked ? 11 : mark == .open || mark == .drive ? 12 : 15))
                         .symbolRenderingMode(mark.isSelected ? .palette : .monochrome)
                         .foregroundStyle(mark.isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary), Color.accentColor)
                         .frame(width: 18)
@@ -58,14 +59,14 @@ struct Row: View {
             .accessibilityAddTraits(mark.isSelected ? .isSelected : [])
             .layoutPriority(1)   // 说明文字优先占位，大小那列够宽就行
             if let expanded {
-                accessory("chevron.right", expanded.wrappedValue ? "收起" : "展开", turned: expanded.wrappedValue) {
+                accessory("chevron.right", expanded.wrappedValue ? L("收起") : L("展开"), turned: expanded.wrappedValue) {
                     withAnimation(.snappy(duration: 0.2)) { expanded.wrappedValue.toggle() }
                 }
             }
-            if let push { accessory("chevron.right", "查看文件", action: push) }
-            if let preview { accessory("eye", "打开", action: preview).opacity(hovering ? 1 : 0) }
+            if let push { accessory("chevron.right", L("查看文件"), action: push) }
+            if let preview { accessory("eye", L("打开"), action: preview).opacity(hovering ? 1 : 0) }
             Button(action: action) {
-                Text(Fmt.bytes(bytes)).font(.system(size: 13)).monospacedDigit()
+                Text(L(Fmt.bytes(bytes))).font(.system(size: 13)).monospacedDigit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).contentShape(Rectangle())
             }
             .frame(minWidth: 76)
@@ -79,8 +80,8 @@ struct Row: View {
         .padding(.horizontal, 8)
         .onHover { hovering = $0 }
         .contextMenu {
-            if let preview { Button("打开", action: preview) }
-            if let path { Button("在访达中显示") { store.reveal(path) } }
+            if let preview { Button(L("打开"), action: preview) }
+            if let path { Button(L("在访达中显示")) { store.reveal(path) } }
         }
         .help(help ?? path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "")
     }
@@ -89,9 +90,9 @@ struct Row: View {
     private var hasNote: Bool { tag != nil || note?.isEmpty == false }
 
     private var noteText: Text {
-        let rest = Text(note ?? "")
+        let rest = Text(L(note ?? ""))
         guard let tag else { return rest }
-        let head = tag.strong ? Text(tag.text).foregroundStyle(Color.accentColor).fontWeight(.medium) : Text(tag.text)
+        let head = tag.strong ? Text(L(tag.text)).foregroundStyle(Color.accentColor).fontWeight(.medium) : Text(L(tag.text))
         return note?.isEmpty == false ? Text("\(head)  \(rest)") : head
     }
 
@@ -163,7 +164,7 @@ struct LoadingRows: View {
         }
         .padding(.horizontal, PanelMetrics.inset + 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("正在读取")
+        .accessibilityLabel(L("正在读取"))
     }
 }
 

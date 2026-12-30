@@ -37,7 +37,17 @@ enum DemoShots {
             ("wechat-files", { store.browse(.wechat(.file, .any), title: WeChatCategory.file.title) }),
             ("wechat-quit", { store.demoWeChatRunning = true; store.browser?.selectSuggested(); store.browser?.clean(store) }),
             ("files", { store.cancelQuit(); store.demoWeChatRunning = false; store.browser = nil; store.page = .files; store.documents.selectSuggested() }),
-            ("settings", { store.showSettings = true })
+            ("disks", { store.page = .disks }),
+            ("disks-choose", { store.disks.choose() }),
+            ("disks-confirm", {
+                if let one = store.disks.allCandidates.first(where: \.isPrivate), !store.disks.selection.contains(one.id) { store.disks.toggle(one) }
+                store.disks.askMove()
+            }),
+            ("disks-moving", { store.disks.back(); store.disks.demoWork(Demo.moving(0.62)) }),
+            ("disks-format", { store.disks.demoWork(nil); store.disks.openFormat(store.disks.disks![1]); store.disks.typedName = "SHARE" }),
+            ("disks-refused", { store.disks.openFormat(store.disks.disks![0]) }),
+            ("disks-keep", { store.disks.back(); store.disks.openKeep() }),
+            ("settings", { store.disks.back(); store.showSettings = true })
         ]
         Task {
             for scheme in ["light", "dark"] {
