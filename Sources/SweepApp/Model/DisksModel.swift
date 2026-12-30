@@ -81,6 +81,15 @@ final class DisksModel {
     private(set) var skipped: [Skipped] = []
     /// 放着应用数据、由 Sweep 自动挂载的卷
     private(set) var pinned = Set<String>()
+
+    /// 要列出来的卷。替应用单独划的（比如放微信旧文件的）和别的卷在同一块盘上、共用空间，
+    /// 单独列出来像是多了一块硬盘，连好了就不列；没连上时列出来，用户才知道哪里不对
+    func volumes(of disk: ExternalDisk) -> [DiskVolume] { Self.volumes(of: disk, pinned: pinned) }
+
+    static func volumes(of disk: ExternalDisk, pinned: Set<String>) -> [DiskVolume] {
+        let own = disk.volumes.filter { v in v.mountPoint == nil || !(v.uuid.map(pinned.contains) ?? false) }
+        return own.isEmpty ? disk.volumes : own
+    }
     /// 上次没做完的事的处理结果
     private(set) var notices: [String] = []
 

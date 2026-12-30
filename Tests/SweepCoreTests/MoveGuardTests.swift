@@ -136,12 +136,15 @@ final class MoveGuardTests: DiskTestCase {
         try write("Library/Application Support/Tool/update/Tool.zip", days: 90); try write("Library/Application Support/Tool/store/db", days: 90)
         try write("Library/Application Support/Plain/db", days: 90); try write("Library/Application Support/Google/Chrome/x", days: 90)
         XCTAssertNil(KeepList.add(home + "/Documents/个人"))
-        let items = [".claude", "Library/Application Support/Tool", "Library/Application Support/Plain", "Library/Application Support/Google"].map { rel in
-            ScanItem(target: CleanupTarget(id: "folder:" + home + "/" + rel, title: rel.hasPrefix(".") ? "~/" + rel : (rel as NSString).lastPathComponent, tier: .resident,
-                                           category: "", template: home + "/" + rel, note: ""), path: home + "/" + rel, bytes: 1)
+        let items = [".claude", "Library/Application Support/Tool", "Library/Application Support/Plain", "Library/Application Support/Google"].map { (rel: String) -> ScanItem in
+            let path: String = home + "/" + rel
+            let title: String = rel.hasPrefix(".") ? "~/" + rel : (rel as NSString).lastPathComponent
+            let target = CleanupTarget(id: "folder:" + path, title: title, tier: .resident, category: "", template: path, note: "")
+            return ScanItem(target: target, path: path, bytes: 1)
         }
         let all = MoveAdvisor.candidates(items: items, guard: .load(), files: OpenFiles(entries: []), usage: Usage(running: []), now: Date(), minimum: 1)
-        let advice = Dictionary(uniqueKeysWithValues: all.map { (String($0.path.dropFirst(home.count + 1)), $0) })
+        var advice: [String: MoveCandidate] = [:]
+        for c in all { advice[String(c.path.dropFirst(home.count + 1))] = c }
         XCTAssertNil(advice[".claude"], "拆开之后不再列整个")
         XCTAssertEqual(advice[".claude/projects"]?.advice, MoveAdvice(.move, "以前的会话，打开时才读"), "验证过的，最近在写也能搬")
         XCTAssertEqual(advice[".claude/projects"]?.title, "~/.claude/projects"); XCTAssertEqual(advice[".claude/projects"]?.isSuggested, true)

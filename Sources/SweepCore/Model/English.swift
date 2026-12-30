@@ -126,7 +126,6 @@ Rust 编译产物 = Rust build output
 {} 硬盘 = {1} drive
 ，没有挂载 = , not mounted
 {}，没有挂载 = {1}, not mounted
-应用的数据，Sweep 会自动连接 = App data, connected by Sweep
 可用 {} = {1} free
 {}，可用 {} = {1}, {2} free
 硬盘 = Drive

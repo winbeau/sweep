@@ -75,6 +75,18 @@ final class DisksModelTests: XCTestCase {
         return store
     }
 
+    /// 替应用单独划的卷不单独列，免得一块盘看着像两块；没连上时才列出来
+    func testAppVolumeIsNotListed() {
+        func v(_ id: String, _ mount: String?) -> DiskVolume { DiskVolume(id: id, uuid: id, name: id, fileSystem: "apfs", mountPoint: mount, total: 9, used: 1, free: 5) }
+        func shown(_ all: [DiskVolume]) -> [String] {
+            DisksModel.volumes(of: ExternalDisk(id: "disk9", name: "SSD", bytes: 9, volumes: all), pinned: ["old"]).map(\.id)
+        }
+        XCTAssertEqual(shown([v("main", "/Volumes/M"), v("old", "/x/old")]), ["main"])
+        XCTAssertEqual(shown([v("main", "/Volumes/M"), v("old", nil)]), ["main", "old"])
+        XCTAssertEqual(shown([v("old", "/x/old")]), ["old"], "盘上只有它时要列")
+        XCTAssertEqual(shown([v("a", "/Volumes/A"), v("b", "/Volumes/B")]), ["a", "b"])
+    }
+
     func testTabAppearsOnlyWithDisks() async {
         let log = Log()
         log.disks = []

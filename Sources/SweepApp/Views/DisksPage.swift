@@ -64,19 +64,25 @@ private struct DiskRows: View {
     @Environment(Store.self) private var store
     let disk: ExternalDisk
 
+    private var volumes: [DiskVolume] { store.disks.volumes(of: disk) }
+    /// 只有一个卷时，盘和卷是一回事，合成一行
+    private var only: DiskVolume? { volumes.count == 1 && volumes[0].mountPoint != nil ? volumes[0] : nil }
+
     var body: some View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 13)).lineLimit(1).truncationMode(.middle).help(L("硬盘型号：\(disk.name)"))
-                Text(L("整块盘 \(Fmt.bytes(disk.bytes))")).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                Text(only.map { L($0.title) } ?? title).font(.system(size: 13)).lineLimit(1).truncationMode(.middle).help(L("硬盘型号：\(disk.name)"))
+                Text(only.map(note) ?? L("整块盘 \(Fmt.bytes(disk.bytes))")).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { if let mount = only?.mountPoint { store.openFolder(mount) } }
             Spacer()
             Button(L("推出")) { store.disks.eject(disk) }.buttonStyle(InlineButtonStyle())
             Button(L("格式化…")) { store.disks.openFormat(disk) }.buttonStyle(InlineButtonStyle()).disabled(store.disks.isBusy)
         }
         .frame(height: 36)
         .padding(.horizontal, PanelMetrics.inset)
-        ForEach(disk.volumes) { v in
+        ForEach(only == nil ? volumes : []) { v in
             Row(mark: v.mountPoint == nil ? .locked : .drive, title: L(v.title), note: note(v), bytes: v.used ?? 0, path: v.mountPoint) {
                 if let mount = v.mountPoint { store.openFolder(mount) }
             }
@@ -90,7 +96,6 @@ private struct DiskRows: View {
 
     private func note(_ v: DiskVolume) -> String {
         guard v.mountPoint != nil else { return v.format + L("，没有挂载") }
-        if let uuid = v.uuid, store.disks.pinned.contains(uuid) { return L("应用的数据，Sweep 会自动连接") }
         return [v.format, v.free.map { L("可用 \(Fmt.bytes($0))") }].compactMap { $0 }.joined(separator: L("，"))
     }
 }
